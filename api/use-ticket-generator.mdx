@@ -1,0 +1,151 @@
+---
+title: "useTicketGenerator"
+description: "Generates and downloads a PDF purchase receipt from a rendered Vue component using html2canvas and jsPDF."
+---
+
+`useTicketGenerator` renders a Vue ticket component to a canvas, converts it to a PNG, and wraps it in a correctly-sized PDF file that the browser downloads automatically. The PDF dimensions match the rendered component exactly, so the ticket layout is preserved.
+
+<Info>
+  This composable requires `jspdf` and `html2canvas` as peer dependencies. It also reads the authenticated user's name from `useAuthStore` to populate the `cajero` field on the ticket.
+</Info>
+
+## Import
+
+```javascript
+import { useTicketGenerator } from '@/composables/Payment/useTicketGenerator'
+```
+
+## Basic usage
+
+```vue
+<script setup>
+import { useTicketGenerator } from '@/composables/Payment/useTicketGenerator'
+import PurchaseTicket from '@/components/PurchaseTicket.vue'
+
+const { ticketData, ticketRef, generatePdf } = useTicketGenerator()
+
+// Called after procesarPago() returns purchaseDataForTicket
+async function downloadTicket(purchaseDataForTicket) {
+  await generatePdf(purchaseDataForTicket)
+}
+</script>
+
+<template>
+  <!-- The ticket component is only visible while PDF generation is in progress -->
+  <PurchaseTicket
+    v-if="ticketData"
+    ref="ticketRef"
+    :data="ticketData"
+    style="position:absolute; left:-9999px; top:-9999px;"
+  />
+
+  <button @click="downloadTicket(purchaseResult)">Download receipt</button>
+</template>
+```
+
+<Warning>
+  The `ticketRef` template ref must point to a component that is mounted in the DOM at the moment `generatePdf` is called. The composable calls `nextTick()` after setting `ticketData` to ensure the component has rendered, but `ticketRef.$el` must resolve to a real DOM element. If it does not, `generatePdf` throws.
+</Warning>
+
+## Returned values
+
+<ResponseField name="ticketData" type="Ref<object | null>">
+  Reactive data object passed to the ticket component for rendering. Set to the enriched purchase data just before PDF capture, and reset to `null` once the PDF has been saved (or if an error occurs). Your template should use `v-if="ticketData"` to conditionally render the ticket component.
+
+  <Expandable title="shape when set">
+    <ResponseField name="id" type="string | number">
+      Purchase ID, used in the downloaded file name (`ticket-smart-{id}.pdf`).
+    </ResponseField>
+    <ResponseField name="fecha" type="string">
+      Localised date/time string in `es-MX` locale, format `DD/MM/YYYY HH:MM`.
+    </ResponseField>
+    <ResponseField name="cajero" type="string">
+      Name or email of the authenticated user who generated the ticket, sourced from `authStore.perfil.nombre` or `authStore.usuario.email`.
+    </ResponseField>
+    <ResponseField name="items" type="object[]">
+      Purchased items array as provided in `purchaseData`.
+    </ResponseField>
+    <ResponseField name="subtotal" type="number">
+      Order subtotal.
+    </ResponseField>
+    <ResponseField name="discount" type="number">
+      Applied discount amount.
+    </ResponseField>
+    <ResponseField name="total" type="number">
+      Final order total after discount.
+    </ResponseField>
+    <ResponseField name="paymentMethod" type="string">
+      Human-readable payment method string.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="ticketRef" type="Ref<object | null>">
+  Template ref to bind to the ticket component via Vue's `ref` attribute. `generatePdf` reads `ticketRef.value.$el` to get the DOM element for canvas capture.
+</ResponseField>
+
+## Functions
+
+### `generatePdf(purchaseData)`
+
+Formats the purchase data, waits for the ticket component to render, captures it with `html2canvas`, and triggers a browser download of the resulting PDF.
+
+```javascript
+async function generatePdf(purchaseData: object): Promise<void>
+```
+
+<ParamField path="purchaseData" type="object" required>
+  Purchase data object, typically the `purchaseDataForTicket` value returned by `usePaymentCheckout`'s `procesarPago`.
+
+  <Expandable title="properties">
+    <ParamField path="id" type="string | number" required>
+      Unique purchase identifier. Used to name the downloaded file `ticket-smart-{id}.pdf`.
+    </ParamField>
+    <ParamField path="fecha" type="Date | string" required>
+      Purchase date. Converted to a localised `es-MX` string (`DD/MM/YYYY HH:MM`) before being stored in `ticketData`.
+    </ParamField>
+    <ParamField path="items" type="object[]">
+      Array of purchased items passed through to `ticketData`.
+    </ParamField>
+    <ParamField path="subtotal" type="number">
+      Order subtotal.
+    </ParamField>
+    <ParamField path="discount" type="number">
+      Discount amount.
+    </ParamField>
+    <ParamField path="total" type="number">
+      Final total.
+    </ParamField>
+    <ParamField path="paymentMethod" type="string">
+      Payment method description.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+**Returns:** `Promise<void>`. The PDF is saved as a side effect via `jsPDF.save()`.
+
+**Throws:** `Error('Error al generar el ticket: Componente no renderizado.')` if `ticketRef.value.$el` is not found in the DOM after `nextTick()`.
+
+**PDF output details:**
+- Rendered at `scale: 2` (retina quality) via `html2canvas`.
+- PDF page dimensions match the canvas pixel dimensions exactly (unit: `px`).
+- Orientation is auto-detected: `landscape` if width > height, otherwise `portrait`.
+- File name format: `ticket-smart-{purchaseData.id}.pdf`.
+
+```javascript
+// Full example — called from the checkout success handler
+const { generatePdf } = useTicketGenerator()
+
+const result = await procesarPago(card, cvv)
+if (result) {
+  try {
+    await generatePdf(result.purchaseDataForTicket)
+  } catch (err) {
+    console.error('PDF generation failed:', err.message)
+  }
+}
+```
+
+<Note>
+  `ticketData` is reset to `null` in the `finally` block of `generatePdf`, regardless of success or failure. This unmounts the ticket component from the DOM after the PDF has been captured.
+</Note>

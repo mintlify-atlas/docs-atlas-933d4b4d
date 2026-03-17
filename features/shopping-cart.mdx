@@ -1,0 +1,106 @@
+---
+title: "Shopping cart"
+description: "How S-mart manages cart state, localStorage persistence, and quantity controls."
+---
+
+The shopping cart is managed by the `useCartStore` Pinia store (`src/stores/cartStore.js`). It holds reactive cart state and persists it to `localStorage` so the cart survives page refreshes.
+
+## CartItem structure
+
+Each item in the cart conforms to the `CartItem` typedef:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `number` | Unique product ID |
+| `name` | `string` | Product display name |
+| `precio` | `number` | Final unit price (discounted if applicable) |
+| `imagen_url` | `string \| null` | Product image URL |
+| `cantidad` | `number` | Quantity in the cart |
+| `stock` | `number` | Available stock at add-to-cart time |
+| `precio_venta` | `number` | Original sale price (before any discount) |
+| `vendedor_id` | `string` | Seller's user ID |
+
+<Info>
+`vendedor_id` is stored on each cart item so that the checkout flow can associate each product with its seller when creating a sale record.
+</Info>
+
+## localStorage persistence
+
+The store loads and saves the cart automatically:
+
+- On store initialization, `loadCartFromStorage()` reads `cartItems` from `localStorage` and populates the `items` ref.
+- After every mutation (add, update, remove, clear), `saveCartToStorage()` serializes `items` back to `localStorage`.
+
+This means the cart state **survives page refreshes and browser tab closures** without requiring the user to be logged in.
+
+```javascript
+// Load on store creation
+function loadCartFromStorage() {
+  const storedItems = localStorage.getItem('cartItems')
+  if (storedItems) {
+    items.value = JSON.parse(storedItems)
+  }
+}
+
+// Save after every mutation
+function saveCartToStorage() {
+  localStorage.setItem('cartItems', JSON.stringify(items.value))
+}
+```
+
+## Cart operations
+
+### Adding a product
+
+`addProduct(product, quantity = 1)` adds a product to the cart or increments its quantity if it already exists. The quantity is capped at the available `stock`.
+
+```javascript
+cartStore.addProduct(product, 2)
+```
+
+The final price stored in `precio` applies the discount automatically:
+
+```javascript
+const precioFinal =
+  product.precio_descuento && product.precio_descuento > 0
+    ? product.precio_descuento
+    : product.precio_venta
+```
+
+### Updating quantity
+
+`updateQuantity(productId, newQuantity)` sets the quantity for an item. If `newQuantity` reaches 0, the item is removed automatically.
+
+```javascript
+cartStore.updateQuantity(42, 3)   // set quantity to 3
+cartStore.updateQuantity(42, 0)   // removes item from cart
+```
+
+### Removing items
+
+| Function | Description |
+|---|---|
+| `removeItem(productId)` | Removes a single product by ID |
+| `removeProductsByIds(productIds[])` | Removes multiple products by an array of IDs |
+| `clearCart()` | Empties the cart entirely |
+
+`removeProductsByIds` is used after a successful checkout to remove only the purchased items, leaving any remaining cart items intact.
+
+## Cart totals
+
+Two computed properties are available:
+
+| Computed | Description |
+|---|---|
+| `subtotal` | Sum of `precio × cantidad` for all items |
+| `totalItems` | Sum of all `cantidad` values (total unit count) |
+
+```javascript
+const subtotal = computed(() =>
+  items.value.reduce((sum, item) => sum + item.precio * item.cantidad, 0)
+)
+```
+
+<Tip>
+Display `totalItems` in a badge on the cart icon so customers always know how many items are waiting.
+</Tip>

@@ -1,0 +1,360 @@
+---
+title: "useChat"
+description: "Manages real-time conversations and messages between buyers and sellers, backed by Supabase Realtime."
+---
+
+`useChat` provides a complete messaging layer for the S-mart platform. It handles finding or creating conversations, loading messages, sending new messages, tracking unread counts, and subscribing to live updates via Supabase `postgres_changes`.
+
+<Info>
+  This composable calls `useAuthStore()` internally. The authenticated user's ID is used to scope all queries and to determine the correct read-status field (`cliente_leido` vs `vendedor_leido`).
+</Info>
+
+## Import
+
+```javascript
+import { useChat } from '@/composables/useChat'
+```
+
+## Basic usage
+
+```vue
+<script setup>
+import { ref, onMounted, onUnmounted } from 'vue'
+import { useChat } from '@/composables/useChat'
+
+const {
+  conversaciones,
+  mensajes,
+  loading,
+  error,
+  mensajesNoLeidos,
+  cargarConversaciones,
+  cargarMensajes,
+  enviarMensaje,
+  suscribirseAMensajes,
+  suscribirseAConversaciones,
+} = useChat()
+
+const activeConversacionId = ref(null)
+let unsubMessages = () => {}
+let unsubConversations = () => {}
+
+onMounted(async () => {
+  await cargarConversaciones()
+  unsubConversations = suscribirseAConversaciones((payload) => {
+    console.log('Conversation updated:', payload)
+  })
+})
+
+async function openConversation(id) {
+  // Clean up previous message subscription
+  unsubMessages()
+  activeConversacionId.value = id
+  await cargarMensajes(id)
+  unsubMessages = suscribirseAMensajes(id, (newMessage) => {
+    console.log('New message received:', newMessage)
+  })
+}
+
+async function send(contenido) {
+  await enviarMensaje(activeConversacionId.value, contenido)
+}
+
+onUnmounted(() => {
+  unsubMessages()
+  unsubConversations()
+})
+</script>
+
+<template>
+  <p v-if="mensajesNoLeidos > 0">{{ mensajesNoLeidos }} unread conversation(s)</p>
+  <div v-if="loading">Loading...</div>
+  <div v-else-if="error">{{ error }}</div>
+  <ul>
+    <li v-for="conv in conversaciones" :key="conv.id" @click="openConversation(conv.id)">
+      {{ conv.producto.nombre }}
+    </li>
+  </ul>
+  <ul>
+    <li v-for="msg in mensajes" :key="msg.id">
+      <strong>{{ msg.remitente.nombre }}</strong>: {{ msg.contenido }}
+    </li>
+  </ul>
+</template>
+```
+
+## Returned state
+
+<ResponseField name="conversaciones" type="Ref<object[]>">
+  List of all conversations where the authenticated user is either the `cliente` or the `vendedor`. Each item is joined with product and user data.
+
+  <Expandable title="conversation shape">
+    <ResponseField name="id" type="string">
+      Conversation ID.
+    </ResponseField>
+    <ResponseField name="cliente_id" type="string">
+      Buyer's user ID.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string">
+      Seller's user ID.
+    </ResponseField>
+    <ResponseField name="producto_id" type="string">
+      ID of the product the conversation is about.
+    </ResponseField>
+    <ResponseField name="cliente_leido" type="boolean">
+      Whether the buyer has read the latest message.
+    </ResponseField>
+    <ResponseField name="vendedor_leido" type="boolean">
+      Whether the seller has read the latest message.
+    </ResponseField>
+    <ResponseField name="actualizado" type="string">
+      ISO timestamp of last update. Conversations are ordered by this field descending.
+    </ResponseField>
+    <ResponseField name="producto" type="object">
+      Joined product data: `{ id, nombre, imagen_url }`.
+    </ResponseField>
+    <ResponseField name="cliente" type="object">
+      Joined client profile: `{ id, nombre, foto_url }`.
+    </ResponseField>
+    <ResponseField name="vendedor" type="object">
+      Joined seller profile: `{ id, nombre, foto_url }`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="mensajes" type="Ref<object[]>">
+  Messages for the currently active conversation, ordered oldest-first.
+
+  <Expandable title="message shape">
+    <ResponseField name="id" type="string">
+      Message ID.
+    </ResponseField>
+    <ResponseField name="conversacion_id" type="string">
+      Parent conversation ID.
+    </ResponseField>
+    <ResponseField name="remitente_id" type="string">
+      Sender's user ID.
+    </ResponseField>
+    <ResponseField name="contenido" type="string">
+      Message body text.
+    </ResponseField>
+    <ResponseField name="leido" type="boolean">
+      Whether the recipient has read this message.
+    </ResponseField>
+    <ResponseField name="creado" type="string">
+      ISO timestamp of creation.
+    </ResponseField>
+    <ResponseField name="remitente" type="object">
+      Joined sender profile: `{ id, nombre, foto_url }`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="loading" type="Ref<boolean>">
+  `true` while `obtenerOCrearConversacion`, `cargarConversaciones`, or `cargarMensajes` is running. Initial value is `false`.
+</ResponseField>
+
+<ResponseField name="error" type="Ref<Error | null>">
+  Last error thrown by any async operation. `null` when no error is present.
+</ResponseField>
+
+## Computed properties
+
+<ResponseField name="mensajesNoLeidos" type="ComputedRef<number>">
+  The count of conversations in `conversaciones` that have at least one unread message for the authenticated user. Reactively re-computed when `conversaciones` changes.
+
+  The read field checked depends on the user's role in each conversation:
+  - `cliente_leido` is checked if `conv.cliente_id === authStore.usuario.id`
+  - `vendedor_leido` is checked if `conv.vendedor_id === authStore.usuario.id`
+
+  Returns `0` when the user is not authenticated.
+</ResponseField>
+
+## Functions
+
+### `obtenerOCrearConversacion(productoId, vendedorId)`
+
+Finds an existing conversation between the authenticated user (as buyer) and the specified seller about a given product. If no conversation exists, creates one.
+
+```javascript
+async function obtenerOCrearConversacion(
+  productoId: string,
+  vendedorId: string
+): Promise<object>
+```
+
+<ParamField path="productoId" type="string" required>
+  ID of the product the conversation is about.
+</ParamField>
+
+<ParamField path="vendedorId" type="string" required>
+  ID of the seller to start a conversation with.
+</ParamField>
+
+**Returns:** The existing or newly created `conversaciones` row.
+
+**Throws:** If the user is not authenticated or a Supabase error occurs (excluding `PGRST116`, which indicates no existing row and triggers creation).
+
+```javascript
+// Typically called when a buyer clicks "Contact seller" on a product page
+const conversation = await obtenerOCrearConversacion(product.id, product.vendedor_id)
+router.push({ name: 'Chat', params: { id: conversation.id } })
+```
+
+---
+
+### `cargarConversaciones()`
+
+Fetches all conversations for the authenticated user (as buyer or seller) with joined product and user data, ordered by `actualizado` descending. Populates `conversaciones`.
+
+```javascript
+async function cargarConversaciones(): Promise<void>
+```
+
+**Returns:** `void`. Results are written to `conversaciones`.
+
+**No-ops** silently if `authStore.usuario` is null.
+
+```javascript
+await cargarConversaciones()
+console.log(conversaciones.value.length, 'conversations loaded')
+```
+
+---
+
+### `cargarMensajes(conversacionId)`
+
+Fetches all messages for a conversation (with sender profiles joined), ordered oldest-first, and marks the conversation as read for the current user. Populates `mensajes`.
+
+```javascript
+async function cargarMensajes(conversacionId: string): Promise<void>
+```
+
+<ParamField path="conversacionId" type="string" required>
+  ID of the conversation whose messages to load.
+</ParamField>
+
+**Returns:** `void`. Results are written to `mensajes`. Internally calls `marcarComoLeido(conversacionId)` after loading.
+
+```javascript
+await cargarMensajes(conv.id)
+```
+
+---
+
+### `enviarMensaje(conversacionId, contenido)`
+
+Inserts a new message into the `mensajes` table, appends it to the local `mensajes` array immediately, and returns the inserted row with the sender profile joined.
+
+```javascript
+async function enviarMensaje(
+  conversacionId: string,
+  contenido: string
+): Promise<object>
+```
+
+<ParamField path="conversacionId" type="string" required>
+  ID of the conversation to send the message to.
+</ParamField>
+
+<ParamField path="contenido" type="string" required>
+  Message body text. Whitespace is trimmed before insertion. Cannot be empty after trimming.
+</ParamField>
+
+**Returns:** The newly inserted message row (with `remitente` join).
+
+**Throws:** If the user is not authenticated or `contenido` is blank after trimming.
+
+```javascript
+const message = await enviarMensaje(conversacionId, 'Is this item still available?')
+console.log('Sent message ID:', message.id)
+```
+
+---
+
+### `marcarComoLeido(conversacionId)`
+
+Marks a conversation as read for the current user by setting `cliente_leido` or `vendedor_leido` to `true` in Supabase, and also marks all received messages in that conversation as `leido = true`.
+
+```javascript
+async function marcarComoLeido(conversacionId: string): Promise<void>
+```
+
+<ParamField path="conversacionId" type="string" required>
+  ID of the conversation to mark as read.
+</ParamField>
+
+**Returns:** `void`. Updates both the `conversaciones` table and the `mensajes` table in Supabase. Also updates the local `conversaciones` array in place to keep `mensajesNoLeidos` accurate.
+
+**No-ops** silently if the user is unauthenticated or the conversation is not found in the local `conversaciones` array.
+
+<Note>
+  This function is called automatically by `cargarMensajes`, so you rarely need to call it directly unless you need to mark a conversation as read without reloading all messages.
+</Note>
+
+---
+
+### `suscribirseAMensajes(conversacionId, callback)`
+
+Opens a Supabase Realtime subscription for `INSERT` events on the `mensajes` table filtered to a specific conversation. When a new message arrives, it fetches the full message row (with sender profile) and calls the provided callback.
+
+```javascript
+function suscribirseAMensajes(
+  conversacionId: string,
+  callback: (message: object) => void
+): () => void
+```
+
+<ParamField path="conversacionId" type="string" required>
+  ID of the conversation to listen for new messages in.
+</ParamField>
+
+<ParamField path="callback" type="(message: object) => void" required>
+  Function called with the full new message row (including `remitente` join) each time a message is inserted.
+</ParamField>
+
+**Returns:** An unsubscribe function. Call it in `onUnmounted` to remove the Supabase channel.
+
+<Warning>
+  Always call the returned unsubscribe function when the component is unmounted, otherwise the Realtime channel will remain open and leak memory.
+</Warning>
+
+```javascript
+const unsubscribe = suscribirseAMensajes(conversacionId, (newMessage) => {
+  // The message is NOT automatically pushed to mensajes[] here.
+  // Use cargarMensajes() or push manually:
+  mensajes.value.push(newMessage)
+})
+
+onUnmounted(unsubscribe)
+```
+
+---
+
+### `suscribirseAConversaciones(callback)`
+
+Opens a Supabase Realtime subscription for any event (`INSERT`, `UPDATE`, `DELETE`) on the `conversaciones` table. On each event, it calls the callback and then calls `cargarConversaciones()` to refresh the local list.
+
+```javascript
+function suscribirseAConversaciones(
+  callback: (payload: object) => void
+): () => void
+```
+
+<ParamField path="callback" type="(payload: object) => void" required>
+  Function called with the raw Supabase Realtime payload on every conversation change event.
+</ParamField>
+
+**Returns:** An unsubscribe function. Returns a no-op `() => {}` immediately if the user is not authenticated.
+
+<Warning>
+  Always call the returned unsubscribe function when the component is unmounted.
+</Warning>
+
+```javascript
+const unsubscribe = suscribirseAConversaciones((payload) => {
+  console.log('Conversation event:', payload.eventType)
+})
+
+onUnmounted(unsubscribe)
+```

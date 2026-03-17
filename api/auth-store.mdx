@@ -1,0 +1,212 @@
+---
+title: "Auth store"
+description: "Manages Supabase authentication state, user profiles, and role-based access control."
+---
+
+## Overview
+
+`useAuthStore` is the central store for authentication. It holds the active Supabase session, the extended user profile from the `usuarios` table, and a set of computed role flags you can use to gate UI and logic.
+
+```javascript
+import { useAuthStore } from '@/stores/auth'
+```
+
+### Usage in a Vue component
+
+```javascript
+<script setup>
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+
+// Check role before rendering
+if (auth.esAdmin) {
+  // show admin panel
+}
+
+// Sign out the current user
+async function handleLogout() {
+  await auth.cerrarSesion()
+}
+</script>
+```
+
+---
+
+## State
+
+<ResponseField name="usuario" type="SupabaseUser | null">
+  The active Supabase `User` object. `null` when no session exists. Initial value: `null`.
+</ResponseField>
+
+<ResponseField name="perfil" type="PerfilUsuario | null">
+  The extended user profile loaded from the `usuarios` table. `null` until `cargarPerfil` completes. Initial value: `null`.
+
+  <Expandable title="PerfilUsuario properties">
+    <ResponseField name="id" type="string">
+      User ID — matches the Supabase auth `uid`.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User email address.
+    </ResponseField>
+    <ResponseField name="rol" type="'administrador' | 'vendedor' | 'cliente' | 'cajero' | 'invitado'">
+      Role assigned to the user in the platform.
+    </ResponseField>
+    <ResponseField name="nombre" type="string | null">
+      Display name. `null` if not set.
+    </ResponseField>
+    <ResponseField name="foto_url" type="string | null">
+      Profile picture URL. `null` if not set.
+    </ResponseField>
+    <ResponseField name="suspendido" type="boolean">
+      Whether the account has been suspended by an administrator.
+    </ResponseField>
+    <ResponseField name="cierre_code" type="string | null">
+      Cashier register-close code. Only populated for the `cajero` role.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while an async operation is in progress (session init or profile load). Initial value: `true`.
+</ResponseField>
+
+---
+
+## Computed properties
+
+<ResponseField name="rolUsuario" type="'administrador' | 'vendedor' | 'cliente' | 'cajero' | 'invitado' | null">
+  The role string from `perfil.rol`. Returns `null` if no profile is loaded.
+</ResponseField>
+
+<ResponseField name="esAdmin" type="boolean">
+  `true` when `rolUsuario === 'administrador'`.
+</ResponseField>
+
+<ResponseField name="esVendedor" type="boolean">
+  `true` when `rolUsuario === 'vendedor'`.
+</ResponseField>
+
+<ResponseField name="esCliente" type="boolean">
+  `true` when `rolUsuario === 'cliente'`.
+</ResponseField>
+
+<ResponseField name="esCajero" type="boolean">
+  `true` when `rolUsuario === 'cajero'`.
+</ResponseField>
+
+<ResponseField name="esInvitado" type="boolean">
+  `true` when `rolUsuario === 'invitado'`.
+</ResponseField>
+
+<ResponseField name="estaSuspendido" type="boolean">
+  `true` when `perfil.suspendido` is `true`. Returns `false` if no profile is loaded.
+</ResponseField>
+
+---
+
+## Actions
+
+### `setRouter`
+
+Injects a Vue Router instance into the store so that `cerrarSesion` and the `onAuthStateChange` listener can perform programmatic navigation.
+
+Call this once from your app entry point before any authentication operations.
+
+<ParamField path="routerInstance" type="Router" required>
+  The Vue Router instance, typically obtained from `useRouter()` or imported directly.
+</ParamField>
+
+```javascript
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import router from '@/router'
+import { useAuthStore } from '@/stores/auth'
+
+const app = createApp(App)
+const pinia = createPinia()
+app.use(pinia)
+app.use(router)
+
+const auth = useAuthStore()
+auth.setRouter(router)
+```
+
+---
+
+### `inicializarSesion`
+
+Initializes the authentication state by fetching the current Supabase session and loading the corresponding profile. Sets `loading` to `false` when complete.
+
+<Warning>
+  This action is guarded by an internal `initFinished` flag and will only execute once per store lifetime. Call it once during app startup — for example, inside `App.vue`'s `onMounted` or in a navigation guard.
+</Warning>
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves after the session and profile have been loaded (or cleared on error).
+</ResponseField>
+
+```javascript
+<script setup>
+import { onMounted } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+onMounted(() => auth.inicializarSesion())
+</script>
+```
+
+---
+
+### `cargarPerfil`
+
+Loads the authenticated user's profile from the `usuarios` table. If no profile row exists, calls `crearPerfil` to create one automatically.
+
+<Note>
+  This action is called internally by `inicializarSesion` and the `onAuthStateChange` listener. You rarely need to call it directly.
+</Note>
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves once `perfil` is populated. Silently exits if `usuario` is `null`.
+</ResponseField>
+
+---
+
+### `crearPerfil`
+
+Creates a new profile row in the `usuarios` table for the currently authenticated user. Assigns the `cliente` role by default.
+
+<Note>
+  Called automatically by `cargarPerfil` when no existing profile is found. You do not need to call this directly.
+</Note>
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves once the new profile has been inserted and `perfil` is set.
+</ResponseField>
+
+---
+
+### `cerrarSesion`
+
+Signs the current user out of Supabase, clears `usuario` and `perfil`, and redirects to `/login`.
+
+<Warning>
+  Requires that `setRouter` has been called beforehand. Without a router instance, the store cannot perform the redirect (though sign-out still completes).
+</Warning>
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves after sign-out and navigation complete.
+</ResponseField>
+
+```javascript
+<script setup>
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+
+async function logout() {
+  await auth.cerrarSesion()
+  // User is redirected to /login automatically
+}
+</script>
+```

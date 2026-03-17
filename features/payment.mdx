@@ -1,0 +1,137 @@
+---
+title: "Payment"
+description: "Card payment processing, input formatting, and PDF ticket generation in S-mart."
+---
+
+All card payment logic is implemented in composables under `src/composables/Payment/`.
+
+## usePaymentCheckout
+
+`usePaymentCheckout(route, authStore, cartStore, ventasStore)` is the main payment composable. It manages checkout state and exposes methods to the payment view.
+
+### State
+
+| Property | Type | Description |
+|---|---|---|
+| `itemsParaComprar` | `Ref<object[]>` | Items to purchase (from cart or buy-now param) |
+| `direccionSeleccionada` | `Ref<object \| null>` | Loaded delivery address |
+| `tarjetasGuardadas` | `Ref<object[]>` | Saved cards for the authenticated user |
+| `loading` | `Ref<boolean>` | True while any async operation is in progress |
+| `error` | `Ref<string \| null>` | Error message from the most recent failed operation |
+| `checkoutTotal` | `ComputedRef<number>` | Sum of `precio × cantidad` for all items to purchase |
+
+### initializeCheckout()
+
+Called when the payment view mounts. Runs three loaders in parallel:
+
+1. `_cargarDireccion` — fetches the address matching `route.query.direccionId` from the `direcciones` table.
+2. `_cargarTarjetas` — fetches saved cards from the `tarjetas` table filtered by the current user's ID.
+3. `_cargarItemsParaCheckout` — populates `itemsParaComprar` from the cart or from `route.query.buyNowId`.
+
+### guardarNuevaTarjeta(nuevaTarjeta)
+
+Validates and saves a new card to the `tarjetas` table. Runs client-side validation before inserting:
+
+- Card number must be exactly 16 digits.
+- Expiry must match `MM/YY` or `MM/YYYY` and not be in the past.
+- CVV must be 3 or 4 digits.
+
+On success, reloads `tarjetasGuardadas`.
+
+### procesarPago(tarjeta, cvv)
+
+Executes the end-to-end payment sequence:
+
+<Steps>
+  <Step title="Simulate charge">
+    Logs the transaction and waits 500 ms to represent the payment gateway call.
+  </Step>
+  <Step title="Update stock">
+    Calls the `actualizar_stock_multi` Supabase RPC with an array of `{ p_id, p_qty }` objects.
+  </Step>
+  <Step title="Record the sale">
+    Calls `ventasStore.crearVentaEnLinea(items, metodoPago, direccionId)` to insert a unified row in `venta_en_linea`.
+  </Step>
+  <Step title="Clean up the cart">
+    For full-cart checkouts, removes the purchased product IDs from `cartStore` via `removeProductsByIds`.
+  </Step>
+  <Step title="Return ticket data">
+    Returns `{ purchaseDataForTicket, detallesCompraParaExito }` to the calling view so it can generate a PDF and display the success page.
+  </Step>
+</Steps>
+
+## useCreditCardFormatters
+
+A utility composable providing input formatting and validation helpers for card fields.
+
+| Function | Description |
+|---|---|
+| `formatCardNumberInput(value)` | Groups digits into blocks of 4 separated by spaces (e.g. `"1234 5678 9012 3456"`), capped at 19 characters |
+| `formatExpirationDateInput(value)` | Inserts a `/` between month and year as the user types (e.g. `"12/26"`) |
+| `validateCardNumber(number)` | Returns the 16-digit clean number or `null` if invalid |
+| `validateExpirationDate(date)` | Returns `true` if the date is valid `MM/YY` format and not expired |
+| `getCardType(number)` | Returns `"Visa"`, `"MasterCard"`, `"Amex"`, or `"Tarjeta"` based on the card prefix |
+| `getLastFour(number)` | Returns the last 4 digits, or `"XXXX"` if unavailable |
+| `formatExpiryDisplay(isoDate)` | Converts an ISO date string to `MM/YY` for display |
+
+```javascript
+const { formatCardNumberInput, validateCardNumber } = useCreditCardFormatters()
+
+// On input event:
+card.numero = formatCardNumberInput(event.target.value)
+// => "4111 1111 1111 1111"
+
+// Before submit:
+const clean = validateCardNumber(card.numero)
+// => "4111111111111111" or null
+```
+
+## useTicketGenerator
+
+Generates and downloads a PDF receipt after a successful purchase using [jsPDF](https://github.com/parallax/jsPDF) and [html2canvas](https://html2canvas.hertzen.com/).
+
+### How it works
+
+<Steps>
+  <Step title="Populate ticket data">
+    `generatePdf(purchaseData)` assigns the purchase details to `ticketData`, adding the current user's name and a localized date string (`es-MX` locale).
+  </Step>
+  <Step title="Wait for render">
+    `await nextTick()` ensures the bound ticket component has rendered in the DOM before capture.
+  </Step>
+  <Step title="Capture to canvas">
+    `html2canvas(ticketElement, { scale: 2 })` renders the ticket component at 2× resolution.
+  </Step>
+  <Step title="Generate and save PDF">
+    `jsPDF` creates a PDF sized to the canvas dimensions. The orientation (portrait or landscape) is set automatically. The file is saved as `ticket-smart-{id}.pdf`.
+  </Step>
+</Steps>
+
+```javascript
+const { generatePdf, ticketRef } = useTicketGenerator()
+
+// Bind ticketRef to your ticket component in the template:
+// <TicketComponent ref="ticketRef" />
+
+await generatePdf(purchaseDataForTicket)
+// => downloads "ticket-smart-42.pdf"
+```
+
+<Note>
+The `ticketRef` template ref must point to a mounted Vue component. If the element is not in the DOM when `generatePdf` is called, the function throws an error.
+</Note>
+
+## Sale record schema (`venta_en_linea`)
+
+`crearVentaEnLinea` inserts a single unified row per checkout, regardless of how many sellers are involved:
+
+| Column | Description |
+|---|---|
+| `cliente_id` | Authenticated buyer's user ID |
+| `vendedor_id` | Seller ID from the first product in the cart (reference only) |
+| `productos` | JSONB array of `{ producto_id, nombre, cantidad, precio_unitario, imagen_url }` |
+| `monto_total` | Sum of all `precio_unitario × cantidad` |
+| `metodo_pago` | String such as `"Visa (•••• 4242)"` |
+| `direccion_id` | Foreign key to the selected delivery address |
+| `fecha_estimada_entrega` | Purchase date + 7 days (ISO date string) |
+| `seguimiento` | JSONB array initialized to `[{ estado: "Pendiente", fecha: "<ISO timestamp>" }]` |

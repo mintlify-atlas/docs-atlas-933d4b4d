@@ -1,0 +1,255 @@
+---
+title: "useRole"
+description: "Provides reactive role checks, permission flags, and route guards for the authenticated user."
+---
+
+`useRole` wraps `useAuthStore` to expose a clean, composable API for role-based access control. Use it to conditionally render UI elements, guard route access, and check fine-grained permissions — all reactively derived from the store's current state.
+
+<Info>
+  This composable calls `useAuthStore()`, `useRouter()`, and `useRoute()` internally. It must be used inside a Vue component or a Vue plugin context where Pinia and Vue Router are available.
+</Info>
+
+## Import
+
+```javascript
+import { useRole } from '@/composables/useRole'
+```
+
+## Basic usage
+
+```vue
+<script setup>
+import { onMounted } from 'vue'
+import { useRole } from '@/composables/useRole'
+
+const {
+  isAuthenticated,
+  currentRole,
+  isAdmin,
+  isVendedor,
+  isCliente,
+  canSell,
+  canBuy,
+  requireAuth,
+  requireRole,
+  hasRole,
+} = useRole()
+
+// Guard: redirect to /login if not authenticated
+onMounted(() => {
+  if (!requireAuth()) return
+  // Guard: redirect to / if not an admin
+  requireRole(['admin', 'cajero'])
+})
+</script>
+
+<template>
+  <nav>
+    <RouterLink v-if="canSell" to="/dashboard/products">My Products</RouterLink>
+    <RouterLink v-if="isAdmin" to="/admin">Admin Panel</RouterLink>
+    <RouterLink v-if="canBuy" to="/shop">Shop</RouterLink>
+  </nav>
+
+  <p>Logged in as: {{ currentRole ?? 'guest' }}</p>
+</template>
+```
+
+## Returned state
+
+### Identity
+
+<ResponseField name="isAuthenticated" type="ComputedRef<boolean>">
+  `true` if `authStore.usuario` is non-null (i.e., a user is logged in).
+</ResponseField>
+
+<ResponseField name="currentRole" type="ComputedRef<string | null>">
+  The current user's role string as stored in `authStore.rolUsuario`, or `null` if not authenticated.
+</ResponseField>
+
+### Role flags
+
+Each of the following is a `ComputedRef<boolean>` derived from the corresponding Pinia store getter. They update reactively when the user's session changes.
+
+<ResponseField name="isAdmin" type="ComputedRef<boolean>">
+  `true` if the user has the Administrator role (`authStore.esAdmin`).
+</ResponseField>
+
+<ResponseField name="isVendedor" type="ComputedRef<boolean>">
+  `true` if the user has the Seller role (`authStore.esVendedor`).
+</ResponseField>
+
+<ResponseField name="isCliente" type="ComputedRef<boolean>">
+  `true` if the user has the Customer role (`authStore.esCliente`).
+</ResponseField>
+
+<ResponseField name="isCajero" type="ComputedRef<boolean>">
+  `true` if the user has the Cashier role (`authStore.esCajero`).
+</ResponseField>
+
+<ResponseField name="isInvitado" type="ComputedRef<boolean>">
+  `true` if the user is a guest (unauthenticated), as determined by `authStore.esInvitado`.
+</ResponseField>
+
+### Permission flags
+
+<ResponseField name="canSell" type="ComputedRef<boolean>">
+  `true` if the user is a Vendedor or an Admin. Controls access to product management features.
+</ResponseField>
+
+<ResponseField name="canManageUsers" type="ComputedRef<boolean>">
+  `true` if the user is an Admin. Controls access to user management screens.
+</ResponseField>
+
+<ResponseField name="canAccessAdmin" type="ComputedRef<boolean>">
+  `true` if the user is an Admin. Controls visibility of the admin panel.
+</ResponseField>
+
+<ResponseField name="canBuy" type="ComputedRef<boolean>">
+  `true` if the user is a Cliente, Vendedor, or Admin. Guests cannot purchase.
+</ResponseField>
+
+## Functions
+
+### `hasRole(roles)`
+
+Checks whether the authenticated user's current role matches any of the specified roles.
+
+```javascript
+function hasRole(roles: string | string[]): boolean
+```
+
+<ParamField path="roles" type="string | string[]" required>
+  A single role string or an array of role strings to check against `authStore.rolUsuario`.
+</ParamField>
+
+**Returns:** `true` if the user's role is included in `roles`, `false` otherwise.
+
+```javascript
+hasRole('admin')                    // true if currentRole === 'admin'
+hasRole(['admin', 'vendedor'])      // true if currentRole is either
+hasRole('cliente')                  // false if currentRole is 'vendedor'
+```
+
+---
+
+### `hasAnyRole(roles)`
+
+Alias of `hasRole` with a semantically explicit name. Uses `Array.some` to check whether the user's role matches any entry in the array.
+
+```javascript
+function hasAnyRole(roles: string[]): boolean
+```
+
+<ParamField path="roles" type="string[]" required>
+  Array of role strings to check.
+</ParamField>
+
+**Returns:** `true` if the user has at least one of the specified roles.
+
+<Note>
+  `hasRole` and `hasAnyRole` produce the same result for array inputs. Prefer `hasAnyRole` when the intent is to check "any of these" for readability.
+</Note>
+
+```javascript
+if (hasAnyRole(['admin', 'cajero'])) {
+  showPOSFeatures()
+}
+```
+
+---
+
+### `hasAllRoles(roles)`
+
+Checks whether the user holds **every** role in the provided array. Because S-mart users have a single role at a time, this returns `true` only when every entry in `roles` is the same as `currentRole`, or the array contains exactly one role that matches.
+
+```javascript
+function hasAllRoles(roles: string[]): boolean
+```
+
+<ParamField path="roles" type="string[]" required>
+  Array of roles that the user must all have.
+</ParamField>
+
+**Returns:** `true` if every role in the array equals `authStore.rolUsuario`.
+
+<Note>
+  Since a user holds only one role at a time, `hasAllRoles(['admin', 'vendedor'])` always returns `false`. This function is most useful for single-item arrays or for future multi-role support.
+</Note>
+
+```javascript
+hasAllRoles(['admin'])           // true if currentRole === 'admin'
+hasAllRoles(['admin', 'admin'])  // true if currentRole === 'admin'
+hasAllRoles(['admin', 'cajero']) // always false (single-role system)
+```
+
+---
+
+### `requireRole(roles, redirectTo?)`
+
+Acts as a route guard. If the user does not have one of the specified roles, it shows a browser `alert` and navigates to `redirectTo`.
+
+```javascript
+function requireRole(
+  roles: string | string[],
+  redirectTo?: string
+): boolean
+```
+
+<ParamField path="roles" type="string | string[]" required>
+  The role or roles the user must have to pass the guard.
+</ParamField>
+
+<ParamField path="redirectTo" type="string" default="'/'">
+  The path to redirect to if the user lacks the required role. Defaults to `'/'`.
+</ParamField>
+
+**Returns:** `true` if the user passes the check, `false` if they are redirected.
+
+<Warning>
+  `requireRole` calls `alert()` before redirecting. This is a browser-blocking call. For a better UX, consider checking `hasRole()` directly and handling the redirect in your own code.
+</Warning>
+
+```javascript
+// In onMounted or a navigation guard:
+if (!requireRole('admin')) return  // Redirect happens inside the function
+
+// Multiple allowed roles:
+if (!requireRole(['admin', 'cajero'], '/unauthorized')) return
+```
+
+---
+
+### `requireAuth(redirectTo?)`
+
+Acts as an authentication guard. If the user is not authenticated, it saves the current full path to `localStorage` under the key `authRedirect`, then navigates to `redirectTo`.
+
+```javascript
+function requireAuth(redirectTo?: string): boolean
+```
+
+<ParamField path="redirectTo" type="string" default="'/login'">
+  The path to redirect unauthenticated users to. Defaults to `'/login'`.
+</ParamField>
+
+**Returns:** `true` if the user is authenticated, `false` if they are redirected.
+
+<Note>
+  The current route's `fullPath` is saved to `localStorage` as `authRedirect` before the redirect. Your login page can read this value to send the user back to where they were after a successful login.
+</Note>
+
+```javascript
+onMounted(() => {
+  // Redirect to /login if not authenticated, saving current path
+  if (!requireAuth()) return
+
+  // Custom redirect target:
+  if (!requireAuth('/auth/sign-in')) return
+})
+```
+
+```javascript
+// In your login success handler:
+const redirect = localStorage.getItem('authRedirect') || '/'
+localStorage.removeItem('authRedirect')
+router.push(redirect)
+```

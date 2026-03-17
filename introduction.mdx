@@ -1,0 +1,73 @@
+---
+title: "Introduction"
+description: "S-mart is a full-stack e-commerce SaaS platform built with Vue.js 3, Node.js/Express, and Supabase."
+---
+
+## What is S-mart?
+
+S-mart is a modern, full-stack online store application that provides a complete e-commerce experience. It is built with **Vue.js 3** on the frontend and **Node.js/Express** on the backend, with **Supabase** as the database and authentication layer.
+
+The platform supports multiple user roles, real-time features, and a full purchase flow — from product browsing to payment and receipt generation.
+
+## User roles
+
+S-mart has four distinct roles, each with its own set of permissions and views:
+
+| Role | Responsibilities |
+|------|------------------|
+| **Customer** | Browse products, add items to cart, and complete purchases |
+| **Cashier** | Process payments and manage point-of-sale transactions |
+| **Seller** | Manage product inventory, listings, and orders |
+| **Administrator** | Full control over the system, users, and configuration |
+
+## Technology stack
+
+| Layer | Technology | Version |
+|-------|------------|---------|
+| Frontend framework | Vue.js 3 | `^3.5.22` |
+| Build tool | Vite | `^7.1.7` |
+| State management | Pinia | `^3.0.3` |
+| Routing | Vue Router | `^4.5.1` |
+| Notifications | vue-toastification | `^2.0.0-rc.5` |
+| PDF generation | jsPDF + jspdf-autotable | `^3.0.3` |
+| Image handling | Cloudinary | — |
+| Runtime | Node.js | v20.19.0+ |
+| API server | Express.js | — |
+| Database & auth | Supabase (PostgreSQL + Realtime) | `^2.75.0` |
+
+## Project structure
+
+```
+S-mart/
+├── backend/           # REST API — Node.js + Express
+│   ├── src/
+│   └── package.json
+├── Frontend/          # Vue.js 3 SPA
+│   ├── src/
+│   │   ├── lib/       # Supabase client
+│   │   ├── stores/    # Pinia stores
+│   │   ├── router/    # Vue Router config
+│   │   └── views/     # Page components
+│   ├── public/
+│   └── package.json
+└── README.md
+```
+
+Both `Frontend/` and `backend/` require their own `.env` file with Supabase credentials. See [Environment setup](/environment-setup) for details.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get the app running locally in five steps.
+  </Card>
+  <Card title="User roles" icon="users" href="/roles/overview">
+    Understand what each role can do in S-mart.
+  </Card>
+  <Card title="Core features" icon="store" href="/features/store">
+    Explore the store, cart, checkout, and payment flows.
+  </Card>
+  <Card title="Environment setup" icon="sliders" href="/environment-setup">
+    Configure Supabase and your local environment variables.
+  </Card>
+</CardGroup>

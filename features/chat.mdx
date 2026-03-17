@@ -1,0 +1,120 @@
+---
+title: "In-app chat"
+description: "Real-time messaging between customers and sellers powered by Supabase Realtime."
+---
+
+S-mart includes a built-in chat system that lets customers ask sellers questions about specific products. All chat logic lives in `src/composables/useChat.js` and is backed by two Supabase tables: `conversaciones` and `mensajes`.
+
+## Data model
+
+Each conversation is unique per **product + customer + seller** triplet:
+
+| Column | Description |
+|---|---|
+| `id` | Conversation ID |
+| `producto_id` | The product the conversation is about |
+| `cliente_id` | Buyer's user ID |
+| `vendedor_id` | Seller's user ID |
+| `cliente_leido` | `true` if the customer has read the latest messages |
+| `vendedor_leido` | `true` if the seller has read the latest messages |
+| `actualizado` | Timestamp of the last activity |
+
+Messages are stored in the `mensajes` table with a `conversacion_id` foreign key, a `remitente_id`, `contenido`, and a `leido` boolean.
+
+## Starting a conversation
+
+`obtenerOCrearConversacion(productoId, vendedorId)` looks up an existing conversation for the authenticated user and the given product + seller. If none exists, it creates one.
+
+```javascript
+const { obtenerOCrearConversacion } = useChat()
+
+// Called when a customer clicks "Chat with seller" on a product page:
+const conversacion = await obtenerOCrearConversacion(product.id, product.vendedor_id)
+```
+
+<Note>
+The function requires the user to be authenticated. It throws an error if `supabase.auth.getUser()` returns no user.
+</Note>
+
+## Loading conversations and messages
+
+| Function | Description |
+|---|---|
+| `cargarConversaciones()` | Fetches all conversations where the user is `cliente_id` or `vendedor_id`, joined with product name/image and user name/avatar. Sorted by most recent activity. |
+| `cargarMensajes(conversacionId)` | Fetches all messages for a conversation in chronological order, joined with sender name/avatar. Automatically calls `marcarComoLeido` after loading. |
+
+## Sending a message
+
+`enviarMensaje(conversacionId, contenido)` inserts a new row into the `mensajes` table and appends the result to the local `mensajes` ref.
+
+```javascript
+const { enviarMensaje } = useChat()
+
+await enviarMensaje(conversacion.id, 'Does this come in blue?')
+```
+
+The function validates that:
+- The user is authenticated.
+- `contenido` is not empty or whitespace-only.
+
+## Real-time subscriptions
+
+Supabase Realtime is used to push updates to open chat windows without polling.
+
+### Subscribing to new messages
+
+`suscribirseAMensajes(conversacionId, callback)` opens a `postgres_changes` subscription filtered to `INSERT` events on the `mensajes` table for the given conversation.
+
+```javascript
+const { suscribirseAMensajes } = useChat()
+
+const unsubscribe = suscribirseAMensajes(conversacion.id, (nuevoMensaje) => {
+  // nuevoMensaje includes remitente details fetched after the INSERT event
+  console.log('New message:', nuevoMensaje.contenido)
+})
+
+// Call unsubscribe() in onUnmounted to clean up the Supabase channel
+```
+
+### Subscribing to conversation list updates
+
+`suscribirseAConversaciones(callback)` subscribes to all changes on the `conversaciones` table. On any event it calls the provided callback and automatically refreshes the conversation list via `cargarConversaciones()`.
+
+```javascript
+const unsubscribe = suscribirseAConversaciones((payload) => {
+  console.log('Conversation updated:', payload)
+})
+```
+
+Both functions return an **unsubscribe function** that removes the Supabase channel. Call it inside `onUnmounted` to prevent memory leaks.
+
+## Read status
+
+Each conversation tracks read state separately for the customer and the seller:
+
+- `cliente_leido` — set to `true` when the customer opens the conversation.
+- `vendedor_leido` — set to `true` when the seller opens the conversation.
+
+`marcarComoLeido(conversacionId)` detects the current user's role in the conversation and updates the correct field on both the `conversaciones` row and all unread `mensajes` rows.
+
+## Unread message count
+
+`mensajesNoLeidos` is a computed property that counts conversations where the current user has unread messages:
+
+```javascript
+const mensajesNoLeidos = computed(() => {
+  return conversaciones.value.filter((conv) => {
+    const esCliente = conv.cliente_id === authStore.usuario.id
+    const esVendedor = conv.vendedor_id === authStore.usuario.id
+    if (esCliente) return !conv.cliente_leido
+    if (esVendedor) return !conv.vendedor_leido
+    return false
+  }).length
+})
+```
+
+Use this value to drive a badge in the navigation bar or chat icon.
+
+<Tip>
+Call `cargarConversaciones()` once on mount and pair it with `suscribirseAConversaciones` to keep `mensajesNoLeidos` up to date without periodic polling.
+</Tip>

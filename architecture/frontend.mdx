@@ -1,0 +1,194 @@
+---
+title: "Frontend architecture"
+description: "Build tooling, source directory layout, component hierarchy, and Supabase client setup for the Vue 3 SPA."
+---
+
+The frontend is a Vue 3 single-page application built with Vite. All source code lives under `Frontend/src/`.
+
+## Build tool: Vite
+
+Vite handles development serving and production bundling. The configuration is minimal — it registers the Vue plugin, the Vue DevTools plugin, and sets up the `@` path alias pointing to `src/`.
+
+```javascript vite.config.js
+import { fileURLToPath, URL } from 'node:url'
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import vueDevTools from 'vite-plugin-vue-devtools'
+
+export default defineConfig({
+  plugins: [
+    vue(),
+    vueDevTools(),
+  ],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url))
+    },
+  },
+})
+```
+
+The `@` alias lets any file in the project import from `src/` using `@/stores/auth` instead of a relative path like `../../stores/auth`.
+
+## Application entry point
+
+`main.js` creates the Vue app, registers global plugins, and blocks mounting until the auth session is resolved. This prevents a flash of unauthenticated content on page load.
+
+```javascript src/main.js
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import App from './App.vue'
+import router from './router'
+import './assets.css'
+import { useAuthStore } from './stores/auth'
+import Toast, { POSITION } from 'vue-toastification'
+import 'vue-toastification/dist/index.css'
+
+const app = createApp(App)
+
+app.use(createPinia())
+app.use(router)
+app.use(Toast, {
+  position: POSITION.TOP_RIGHT,
+  timeout: 3000,
+  closeOnClick: true,
+  pauseOnHover: true,
+})
+
+const authStore = useAuthStore()
+authStore.setRouter(router)
+
+authStore.inicializarSesion().finally(() => {
+  app.mount('#app')
+})
+```
+
+<Note>
+`inicializarSesion()` fetches the active Supabase session before `app.mount()` is called. Navigation guards in the router rely on `authStore.usuario` being populated, so this ordering is important.
+</Note>
+
+## Source directory layout
+
+```
+Frontend/src/
+├── App.vue          # Root component — renders <RouterView />
+├── main.js          # App entry point
+├── assets.css       # Global styles
+├── components/      # Reusable UI components
+├── composables/     # Reusable Composition API logic
+├── lib/
+│   └── supabase.js  # Supabase client singleton
+├── router/
+│   └── index.js     # Vue Router configuration and guards
+├── stores/          # Pinia state stores
+│   ├── auth.js
+│   ├── products.js
+│   ├── cartStore.js
+│   ├── notificationStore.js
+│   └── ventas.js
+└── views/           # Route-level page components
+    ├── auth/
+    ├── admin/
+    ├── cajero/
+    ├── checkout/
+    ├── perfil/
+    ├── reportes/
+    ├── store/
+    └── vendedor/
+```
+
+## Component hierarchy
+
+```
+App.vue
+└── <RouterView />         # Renders the active route component
+    ├── HomeView
+    ├── auth/LoginView
+    ├── store/TiendaView
+    │   └── ProductoDetalleView
+    ├── checkout/
+    │   ├── CarritoView
+    │   ├── PagoTarjetaView
+    │   └── CompraExitosaView
+    ├── vendedor/
+    │   ├── VenderView (add product)
+    │   ├── VendedorProductosView
+    │   └── EditarProductoView
+    ├── admin/
+    │   ├── AdminView
+    │   ├── AdminProductosView
+    │   ├── AdminCategoriasView
+    │   └── AdminUsuariosView
+    ├── cajero/CajeroView
+    ├── perfil/PerfilView
+    └── reportes/ReportesView
+```
+
+`App.vue` contains no layout of its own — it is a single `<RouterView />`. Each view component is responsible for its own layout and imports the components it needs.
+
+## Supabase client
+
+The Supabase client is created once in `src/lib/supabase.js` and exported as a named singleton. Every store and composable imports it from this single location.
+
+```javascript src/lib/supabase.js
+import { createClient } from '@supabase/supabase-js'
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const redirectUrl = import.meta.env.VITE_REDIRECT_URL || window.location.origin
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    storage: window.localStorage,
+    redirectTo: redirectUrl
+  }
+})
+```
+
+The three required environment variables must be set in `Frontend/.env`:
+
+| Variable | Description |
+|----------|-------------|
+| `VITE_SUPABASE_URL` | Your Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Your Supabase public anon key |
+| `VITE_REDIRECT_URL` | OAuth redirect URL (defaults to `window.location.origin`) |
+
+<Tip>
+Vite only exposes environment variables prefixed with `VITE_` to client-side code. Never put secret keys (service role key, etc.) in a `VITE_` variable.
+</Tip>
+
+## Development tooling
+
+The `devDependencies` in `package.json` include:
+
+| Tool | Purpose |
+|------|---------|
+| `eslint` + `eslint-plugin-vue` | Linting Vue and JS files |
+| `prettier` | Code formatting |
+| `jsdoc` + `better-docs` | API documentation generation from JSDoc comments |
+| `vite-plugin-vue-devtools` | Vue DevTools panel in the browser |
+
+## Build commands
+
+```bash
+# Start the development server with HMR at http://localhost:5173
+npm run dev
+
+# Build for production (output to dist/)
+npm run build
+
+# Preview the production build locally
+npm run preview
+
+# Run ESLint with auto-fix
+npm run lint
+
+# Format all files in src/ with Prettier
+npm run format
+
+# Generate JSDoc HTML documentation
+npm run docs
+```

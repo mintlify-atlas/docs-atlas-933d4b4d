@@ -1,0 +1,71 @@
+---
+title: "Checkout flow"
+description: "Step-by-step walkthrough of the S-mart online checkout process from cart to success page."
+---
+
+The checkout flow guides a customer from their filled cart through address selection, payment, and finally a purchase confirmation page.
+
+## Flow overview
+
+<Steps>
+  <Step title="Review cart">
+    The customer visits `/carrito` (`CarritoView.vue`). They can adjust quantities or remove items. When ready, they click **Continuar compra** which navigates to `/seleccionar-direccion`.
+  </Step>
+  <Step title="Select or add a delivery address">
+    `SeleccionarDireccionView.vue` loads all addresses stored in the `direcciones` table for the authenticated user. The customer picks one, or navigates to `/agregar-domicilio` to create a new one.
+
+    Once an address is selected, the view redirects to `/pago-tarjeta` with `direccionId` (and optionally `buyNowId` + `qty` for the "buy now" path) passed as query parameters.
+  </Step>
+  <Step title="Enter payment details">
+    `PagoTarjetaView.vue` initialises `usePaymentCheckout`, which loads the selected address, saved cards, and the items to purchase in parallel. The customer selects a saved card or adds a new one, then enters their CVV to confirm.
+  </Step>
+  <Step title="Payment processed">
+    `procesarPago` is called, which:
+    1. Simulates the card charge.
+    2. Calls the `actualizar_stock_multi` Supabase RPC to decrement product stock.
+    3. Calls `crearVentaEnLinea` to write a unified sale record to the `venta_en_linea` table.
+    4. Removes the purchased items from the cart (full-cart path only).
+    5. Returns `purchaseDataForTicket` and `detallesCompraParaExito` to the view.
+  </Step>
+  <Step title="Success page">
+    The view navigates to `CompraExitosaView.vue`. The purchase summary, delivery address, and payment method are displayed. A PDF ticket is auto-generated via `useTicketGenerator` and downloaded to the customer's device.
+  </Step>
+</Steps>
+
+## Address management routes
+
+| Route | View | Description |
+|-------|------|-------------|
+| `/seleccionar-direccion` | `SeleccionarDireccionView.vue` | List and select an existing address |
+| `/agregar-domicilio` | `AgregarDomicilioView.vue` | Create a new delivery address |
+| `/editar-domicilio/:id` | `EditarDomicilioView.vue` | Edit an existing address by ID |
+
+<Note>
+Addresses are stored in the `direcciones` table and scoped to the authenticated user via `id_usuario`. Fields include `direccion`, `numero_exterior`, `municipio`, `localidad`, `estado`, and `codigo_postal`.
+</Note>
+
+## Buy now vs. cart checkout
+
+Both checkout paths converge on `PagoTarjetaView.vue`:
+
+<CardGroup cols={2}>
+  <Card title="Cart checkout" icon="shopping-cart">
+    No query params beyond `direccionId`. Items are sourced from `cartStore.items`. After payment, purchased products are removed from the cart with `removeProductsByIds`.
+  </Card>
+  <Card title="Buy now" icon="bolt">
+    The product page passes `buyNowId` and `qty` as query params. A single product is loaded directly from the `productos` table. The cart is not modified after payment.
+  </Card>
+</CardGroup>
+
+## Post-checkout state
+
+After a successful payment:
+
+1. Product stock is decremented in Supabase via the `actualizar_stock_multi` RPC.
+2. A sale record is created in `venta_en_linea` with initial tracking status `Pendiente`.
+3. `ventasStore.setUltimaVenta(detallesCompraParaExito)` stores the purchase summary in Pinia so the success page can read it.
+4. If the user navigates directly to `/compra-exitosa` without a preceding purchase, the page redirects them to the home route.
+
+<Warning>
+If `ventasStore.ultimaVentaDetalles` is `null` when `CompraExitosaView` mounts, the user is immediately redirected to `home`. This prevents sharing or bookmarking the success URL.
+</Warning>

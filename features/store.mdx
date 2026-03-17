@@ -1,0 +1,119 @@
+---
+title: "Product store"
+description: "How S-mart loads, displays, and filters the product catalog backed by Supabase."
+---
+
+The product store (`useProductStore`) is a Pinia store that fetches all product and category data from Supabase and exposes helpers for managing stock locally during a session.
+
+## Fetching products
+
+`fetchProducts` queries the `productos` table and maps each row into a normalized `Product` object:
+
+```javascript
+const { data } = await supabase
+  .from('productos')
+  .select('id, nombre, precio_venta, precio_descuento, descripcion, imagen_url, stock, vendedor_id, categoria')
+  .order('id', { ascending: false })
+```
+
+### Product fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `number` | Unique product ID |
+| `nombre` | `string` | Product name |
+| `precio_venta` | `number` | Base sale price |
+| `precio_descuento` | `number` | Discounted price (optional) |
+| `descripcion` | `string` | Product description |
+| `imagen_url` | `string` | Product image URL |
+| `stock` | `number` | Available stock units |
+| `vendedor_id` | `string` | Seller's user ID |
+| `categoria` | `string` | Product category name |
+
+After fetching, each row is transformed into the `Product` typedef used throughout the frontend:
+
+| Mapped field | Description |
+|---|---|
+| `name` | Display name (`nombre`) |
+| `price` | Formatted string of the final price (e.g. `"$12.99"`) |
+| `originalPrice` | Formatted string of the crossed-out original price, or `null` if no discount |
+| `precio` | Numeric final price |
+| `precioOriginal` | Numeric base price (`precio_venta`) |
+| `imageUrl` | Image URL |
+| `stock` | Available stock |
+| `vendedor_id` | Seller ID |
+| `categoria` | Category |
+
+## Discount logic
+
+A product is considered discounted when `precio_descuento > 0` **and** `precio_descuento < precio_venta`. In that case:
+
+- `price` displays the discounted amount.
+- `originalPrice` shows the original `precio_venta` as a crossed-out string.
+
+If no valid discount exists, `price` equals `precio_venta` and `originalPrice` is `null`.
+
+```javascript
+const tieneDescuento =
+  p.precio_descuento &&
+  p.precio_descuento > 0 &&
+  p.precio_descuento < p.precio_venta
+
+return {
+  price: tieneDescuento
+    ? `$${p.precio_descuento.toFixed(2)}`
+    : `$${p.precio_venta.toFixed(2)}`,
+  originalPrice: tieneDescuento
+    ? `$${p.precio_venta.toFixed(2)}`
+    : null,
+  // ...
+}
+```
+
+## Category filtering
+
+`fetchCategorias` queries the `categoria` table and populates the `categorias` ref. Categories are sorted alphabetically by name.
+
+```javascript
+const { data } = await supabase
+  .from('categoria')
+  .select('nombre, descripcion')
+  .order('nombre', { ascending: true })
+```
+
+The `TiendaView` uses the loaded categories to drive a filter UI, letting customers narrow the catalog to a single category.
+
+## Stock management
+
+Stock is managed in two layers: local reactive state and the Supabase database.
+
+### Local state
+
+| Function | Description |
+|---|---|
+| `decreaseStock(productId, quantity)` | Subtracts `quantity` from the matching product's `stock` in local state |
+| `increaseStock(productId, quantity)` | Adds `quantity` to the matching product's `stock` in local state |
+
+These functions update the UI immediately without a round-trip to the database.
+
+### Persisting to the database
+
+After a purchase is confirmed, `updateStockInDB(cartItems)` writes every updated stock value back to Supabase in parallel:
+
+```javascript
+const updates = cartItems.map((item) => {
+  const product = products.value.find((p) => p.id === item.id)
+  if (product) {
+    return supabase
+      .from('productos')
+      .update({ stock: product.stock })
+      .eq('id', item.id)
+      .select()
+  }
+})
+await Promise.all(updates)
+```
+
+<Note>
+The `procesarPago` function in `usePaymentCheckout` calls the `actualizar_stock_multi` Supabase RPC instead of `updateStockInDB` for the online checkout path. `updateStockInDB` is used in other contexts such as the point-of-sale flow.
+</Note>

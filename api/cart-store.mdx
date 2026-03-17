@@ -1,0 +1,205 @@
+---
+title: "Cart store"
+description: "Manages the shopping cart, including item persistence to localStorage and quantity controls."
+---
+
+## Overview
+
+`useCartStore` tracks the items a user has added to their cart. Cart state is automatically persisted to `localStorage` under the key `cartItems` and reloaded when the store is first created, so the cart survives page refreshes.
+
+```javascript
+import { useCartStore } from '@/stores/cartStore'
+```
+
+### Usage example
+
+```javascript
+<script setup>
+import { useCartStore } from '@/stores/cartStore'
+
+const cart = useCartStore()
+
+function addItem(product) {
+  cart.addProduct(product)
+}
+</script>
+
+<template>
+  <span>{{ cart.totalItems }} items — ${{ cart.subtotal.toFixed(2) }}</span>
+</template>
+```
+
+---
+
+## State
+
+<ResponseField name="items" type="CartItem[]">
+  Reactive array of all products currently in the cart. Initial value: `[]` (immediately populated from `localStorage` on store creation).
+
+  <Expandable title="CartItem properties">
+    <ResponseField name="id" type="number">
+      Unique product identifier.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Product display name.
+    </ResponseField>
+    <ResponseField name="precio" type="number">
+      Final unit price (discount price when applicable).
+    </ResponseField>
+    <ResponseField name="imagen_url" type="string | null">
+      Product image URL. `null` if not set.
+    </ResponseField>
+    <ResponseField name="cantidad" type="number">
+      Quantity of this product in the cart.
+    </ResponseField>
+    <ResponseField name="stock" type="number">
+      Available stock at the time the item was added. Used to enforce an upper quantity limit.
+    </ResponseField>
+    <ResponseField name="precio_venta" type="number">
+      Original sale price before any discount.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string">
+      ID of the vendor who owns this product.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+## Computed properties
+
+<ResponseField name="subtotal" type="number">
+  Sum of `precio × cantidad` for every item in the cart. Updates reactively as items change.
+</ResponseField>
+
+<ResponseField name="totalItems" type="number">
+  Total number of individual units across all cart items (sum of all `cantidad` values).
+</ResponseField>
+
+---
+
+## Actions
+
+### `addProduct`
+
+Adds a product to the cart. If the product is already in the cart, increments its `cantidad`. The resulting quantity is capped at the product's available `stock`.
+
+<ParamField path="product" type="Product" required>
+  The product object to add. Must include `id`, `nombre`, `precio_venta`, `vendedor_id`, and optionally `precio_descuento`, `imagen_url`, and `stock`.
+
+  <Expandable title="Product properties">
+    <ResponseField name="id" type="number">
+      Unique product identifier.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Product name.
+    </ResponseField>
+    <ResponseField name="precio_venta" type="number">
+      Original sale price.
+    </ResponseField>
+    <ResponseField name="precio_descuento" type="number | undefined">
+      Discounted price. When present and greater than zero, used as the cart's `precio`.
+    </ResponseField>
+    <ResponseField name="imagen_url" type="string | null">
+      Product image URL.
+    </ResponseField>
+    <ResponseField name="stock" type="number | undefined">
+      Available stock. When omitted, no upper limit is enforced.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string">
+      Vendor ID.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="quantity" type="number" default="1">
+  Number of units to add. Defaults to `1`.
+</ParamField>
+
+```javascript
+import { useCartStore } from '@/stores/cartStore'
+
+const cart = useCartStore()
+
+// Add a single unit
+cart.addProduct({
+  id: 7,
+  nombre: 'Wireless Headphones',
+  precio_venta: 89.99,
+  precio_descuento: 69.99,
+  imagen_url: 'https://example.com/img/headphones.jpg',
+  stock: 15,
+  vendedor_id: 'vendor-uuid-123',
+})
+
+// Add multiple units at once
+cart.addProduct(product, 3)
+```
+
+---
+
+### `updateQuantity`
+
+Sets the quantity of a specific cart item. The value is clamped to the item's `stock`. If `newQuantity` is `0` or less, the item is removed from the cart.
+
+<ParamField path="productId" type="number" required>
+  ID of the cart item to update.
+</ParamField>
+
+<ParamField path="newQuantity" type="number" required>
+  The desired new quantity. Pass `0` to remove the item.
+</ParamField>
+
+```javascript
+cart.updateQuantity(7, 3)  // Set quantity to 3
+cart.updateQuantity(7, 0)  // Remove item from cart
+```
+
+---
+
+### `removeItem`
+
+Removes a single product from the cart by its ID.
+
+<ParamField path="productId" type="number" required>
+  ID of the product to remove.
+</ParamField>
+
+```javascript
+cart.removeItem(7)
+```
+
+---
+
+### `removeProductsByIds`
+
+Removes multiple products at once. Useful for clearing purchased items after a successful checkout.
+
+<ParamField path="productIds" type="number[]" required>
+  Array of product IDs to remove from the cart.
+</ParamField>
+
+```javascript
+const purchasedIds = cartStore.items.map(item => item.id)
+cart.removeProductsByIds(purchasedIds)
+```
+
+---
+
+### `clearCart`
+
+Empties the cart entirely and clears the `localStorage` entry.
+
+```javascript
+cart.clearCart()
+```
+
+---
+
+### `loadCartFromStorage` / `saveCartToStorage`
+
+These are internal helpers. `loadCartFromStorage` is called automatically when the store is created — you do not need to call it manually. `saveCartToStorage` is called automatically after every mutation.
+
+<Note>
+  Both functions are not exported from the store's public interface and are invoked internally to keep `localStorage` in sync.
+</Note>

@@ -1,97 +1,80 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "S-mart Documentation"
+description: "Complete online store platform with multi-role management — for Customers, Sellers, Cashiers, and Administrators."
 ---
 
-## Setting up
+## Welcome to S-mart
 
-Get your documentation site up and running in minutes.
+S-mart is a full-stack e-commerce platform built with **Vue.js 3**, **Node.js/Express**, and **Supabase**. It supports four distinct user roles, each with a tailored experience: customers shop and track orders, sellers manage their product catalog, cashiers process in-store POS transactions, and administrators control every aspect of the system.
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Get Started" icon="rocket" href="/quickstart">
+    Clone the repo, install dependencies, and run S-mart locally in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="User Roles" icon="users" href="/roles/overview">
+    Understand the four roles and what each user can do in the platform.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Core Features" icon="store" href="/features/store">
+    Explore the product catalog, shopping cart, checkout flow, and more.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/auth-store">
+    Full reference for all Pinia stores and Vue composables.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Platform highlights
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Multi-role access control" icon="shield-halved">
+    Four roles — Customer, Seller, Cashier, Administrator — each with route-level guards and permission checks.
+  </Card>
+  <Card title="Real-time chat" icon="comments">
+    Customers and sellers communicate directly through an in-app messaging system backed by Supabase Realtime.
+  </Card>
+  <Card title="POS cashier panel" icon="cash-register">
+    Cashiers process in-store purchases from a dedicated point-of-sale interface with ticket generation.
+  </Card>
+  <Card title="Sales reports" icon="chart-line">
+    Administrators and sellers view detailed sales analytics and export data as PDF reports.
+  </Card>
+  <Card title="Discount pricing" icon="tag">
+    Products support a sale price alongside an original price, with automatic display of the discount.
+  </Card>
+  <Card title="Order tracking" icon="truck">
+    Customers follow their shipments through a step-by-step tracking view with status history.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Technology stack
 
-## Need inspiration?
+| Layer | Technology |
+|---|---|
+| Frontend | Vue.js 3 + Vite + Pinia + Vue Router |
+| Backend / Auth | Node.js + Express.js |
+| Database | Supabase (PostgreSQL + Realtime) |
+| PDF generation | jsPDF + jsPDF-AutoTable |
+| Image hosting | Cloudinary |
+| Styling | CSS + Scoped Vue styles |
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+## Quick navigation
+
+<CardGroup cols={3}>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Project overview and architecture
+  </Card>
+  <Card title="Quickstart" icon="play" href="/quickstart">
+    Up and running in 5 minutes
+  </Card>
+  <Card title="Environment setup" icon="gear" href="/environment-setup">
+    Configure Supabase and env variables
+  </Card>
+  <Card title="Customer role" icon="user" href="/roles/customer">
+    Shopping, cart, checkout, tracking
+  </Card>
+  <Card title="Seller role" icon="box" href="/roles/seller">
+    Manage products and orders
+  </Card>
+  <Card title="Admin panel" icon="lock" href="/roles/administrator">
+    Users, categories, full control
+  </Card>
+</CardGroup>

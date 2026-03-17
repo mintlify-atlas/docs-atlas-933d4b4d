@@ -1,0 +1,158 @@
+---
+title: "Administrator"
+description: "What the administrator role can do in S-mart, including full control over users, products, categories, and all reports."
+---
+
+The `administrador` role has unrestricted access to every route and panel in S-mart. Administrators can do everything sellers and cashiers can do, and additionally manage users, oversee all products, manage categories, and access all sales data.
+
+## What an administrator can do
+
+<CardGroup cols={2}>
+  <Card title="Manage users" icon="users">
+    Change roles, suspend or reactivate accounts, and assign cashier PINs at `/admin/usuarios`.
+  </Card>
+  <Card title="Manage all products" icon="package">
+    Add, edit, or review any product across all sellers at `/admin/productos`.
+  </Card>
+  <Card title="Manage categories" icon="tag">
+    Create and update product categories at `/admin/categorias`.
+  </Card>
+  <Card title="All reports" icon="bar-chart">
+    Access consolidated sales reports at `/reportes`.
+  </Card>
+  <Card title="POS panel" icon="monitor">
+    Operate the cashier POS panel at `/cajero`.
+  </Card>
+  <Card title="Seller capabilities" icon="store">
+    Add and edit products, manage orders, and view seller reports.
+  </Card>
+</CardGroup>
+
+## Admin panel routes
+
+| Route | View | Description |
+|---|---|---|
+| `/admin` | `AdminView` | Admin dashboard with links to all sections |
+| `/admin/usuarios` | `AdminUsuariosView` | User management |
+| `/admin/productos` | `AdminProductosView` | Product management (all sellers) |
+| `/admin/categorias` | `AdminCategoriasView` | Category management |
+
+<Note>
+All `/admin/*` routes have `requiresRoles: ['administrador']`. No other role can access them, even if navigated to directly.
+</Note>
+
+## User management
+
+The `AdminUsuariosView` at `/admin/usuarios` lists every registered user. For each user it shows their name, email, current role, suspension status, and assigned cashier PIN (if any).
+
+### Changing a user's role
+
+<Steps>
+  <Step title="Open the role editor">
+    Click the **Rol** button on a user card. A modal opens showing the user's current role.
+  </Step>
+  <Step title="Select a new role">
+    Choose one of the four roles from the dropdown: `cliente`, `administrador`, `vendedor`, or `cajero`.
+  </Step>
+  <Step title="Save">
+    Click **Guardar**. The `rol` column in the `usuarios` table is updated via Supabase. The user's access changes the next time their profile is loaded.
+  </Step>
+</Steps>
+
+### Suspending and reactivating accounts
+
+<Steps>
+  <Step title="Open the suspension modal">
+    Click the **Suspender** button on a user card. A confirmation modal lists the consequences of suspension.
+  </Step>
+  <Step title="Confirm">
+    Click **Suspender Usuario**. The `suspendido` flag in the `usuarios` table is set to `true`. The user's active session is terminated and they cannot sign in until reactivated.
+  </Step>
+  <Step title="Reactivate">
+    On a suspended user's card, click **Reactivar**. Confirm in the modal. The `suspendido` flag is set back to `false` and the user regains access according to their role.
+  </Step>
+</Steps>
+
+<Warning>
+Suspension takes effect immediately at the UI level. Suspended accounts are blocked on component mount in `AdminView` and `CajeroView`, and are signed out automatically.
+</Warning>
+
+### Assigning a cashier PIN
+
+Cashiers require a `cierre_code` to perform cash register closings and to delete purchase history entries. Administrators assign this code from the user management panel.
+
+<Steps>
+  <Step title="Open the code modal">
+    On a user card with role `cajero` or `administrador`, click **Asignar Código** (or **Cambiar Código** if one already exists).
+  </Step>
+  <Step title="Enter a 4-digit PIN">
+    Type exactly four numeric digits. The input validates format before allowing submission.
+  </Step>
+  <Step title="Save">
+    Click **Guardar Código**. The system performs an `upsert` on the `codigo_entrada_cajero` table keyed by `usuario_id`. If the PIN is already in use by another user, an error is shown.
+  </Step>
+</Steps>
+
+## Full route access
+
+Administrators have access to every route in the application:
+
+<Tabs>
+  <Tab title="Admin-only routes">
+    | Route | Description |
+    |---|---|
+    | `/admin` | Admin dashboard |
+    | `/admin/usuarios` | User management |
+    | `/admin/productos` | All-product management |
+    | `/admin/categorias` | Category management |
+  </Tab>
+  <Tab title="Shared with seller">
+    | Route | Description |
+    |---|---|
+    | `/vendedor` | Seller panel |
+    | `/AgregarProducto` | Add product |
+    | `/VendedorProductos` | Product list |
+    | `/EditarProducto/:id` | Edit product |
+    | `/vendedor/pedidos` | Order management |
+    | `/reportes` | Sales reports |
+  </Tab>
+  <Tab title="Shared with cashier">
+    | Route | Description |
+    |---|---|
+    | `/cajero` | POS panel |
+    | `/reportes` | Sales reports |
+  </Tab>
+  <Tab title="Shared with all roles">
+    | Route | Description |
+    |---|---|
+    | `/perfil` | User profile |
+    | `/mis-chats` | In-app chat |
+    | `/seguimiento` | Shipment tracking |
+    | `/venta/:id` | Order detail |
+    | `/tienda` | Product catalog |
+    | `/producto/:id` | Product detail |
+    | `/carrito` | Shopping cart |
+  </Tab>
+</Tabs>
+
+## Auth store and composable properties
+
+```javascript
+import { useRole } from '@/composables/useRole'
+
+const { isAdmin, canSell, canManageUsers, canAccessAdmin, canBuy } = useRole()
+// All permission helpers return true for administrators
+```
+
+The auth store redirect logic also checks `esAdmin` first when a role-check fails:
+
+```javascript
+// router/index.js — beforeEach guard
+if (authStore.esAdmin) {
+  return next({ name: 'admin' })
+} else if (authStore.esVendedor) {
+  return next({ name: 'vendedor' })
+} else {
+  return next({ name: 'home' })
+}
+```

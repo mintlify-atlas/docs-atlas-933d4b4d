@@ -1,0 +1,326 @@
+---
+title: "usePaymentCheckout"
+description: "Manages the full payment flow — loading items, saved cards, shipping address, and processing a purchase."
+---
+
+`usePaymentCheckout` orchestrates the entire checkout experience. It fetches the shipping address and saved payment cards from Supabase, resolves the items to purchase (either from the cart or a "Buy now" query param), computes the order total, and drives the card-save, card-delete, and payment-processing actions.
+
+<Info>
+  This composable depends on `useCreditCardFormatters` internally for card validation. It also expects three Pinia stores — `useAuthStore`, `useCartStore`, and `useVentasStore` — and the active Vue Router `route` object to be passed as arguments.
+</Info>
+
+## Import
+
+```javascript
+import { usePaymentCheckout } from '@/composables/Payment/usePaymentCheckout'
+```
+
+## Basic usage
+
+```vue
+<script setup>
+import { onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { usePaymentCheckout } from '@/composables/Payment/usePaymentCheckout'
+import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
+import { useVentasStore } from '@/stores/ventas'
+
+const route = useRoute()
+const authStore = useAuthStore()
+const cartStore = useCartStore()
+const ventasStore = useVentasStore()
+
+const {
+  itemsParaComprar,
+  direccionSeleccionada,
+  tarjetasGuardadas,
+  loading,
+  error,
+  checkoutTotal,
+  initializeCheckout,
+  guardarNuevaTarjeta,
+  eliminarTarjeta,
+  procesarPago,
+} = usePaymentCheckout(route, authStore, cartStore, ventasStore)
+
+const selectedCard = ref(null)
+const cvv = ref('')
+
+onMounted(initializeCheckout)
+
+async function handlePay() {
+  const result = await procesarPago(selectedCard.value, cvv.value)
+  if (result) {
+    // Navigate to success page with result.detallesCompraParaExito
+    // Generate PDF with result.purchaseDataForTicket
+  }
+}
+</script>
+
+<template>
+  <div v-if="loading">Processing...</div>
+  <div v-else-if="error" class="error">{{ error }}</div>
+  <div v-else>
+    <p>Total: ${{ checkoutTotal.toFixed(2) }}</p>
+    <button @click="handlePay">Pay now</button>
+  </div>
+</template>
+```
+
+## Parameters
+
+`usePaymentCheckout` accepts four required arguments.
+
+<ParamField path="route" type="RouteLocationNormalizedLoaded" required>
+  The current Vue Router route object. Used to read `query.buyNowId`, `query.qty`, and `query.direccionId`.
+</ParamField>
+
+<ParamField path="authStore" type="object" required>
+  The `useAuthStore()` Pinia store instance. Provides `authStore.usuario.id` for scoping database queries to the authenticated user.
+</ParamField>
+
+<ParamField path="cartStore" type="object" required>
+  The `useCartStore()` Pinia store instance. Provides `cartStore.items` when no `buyNowId` query param is present, and `cartStore.removeProductsByIds()` after a successful purchase.
+</ParamField>
+
+<ParamField path="ventasStore" type="object" required>
+  The `useVentasStore()` Pinia store instance. Its `crearVentaEnLinea()` method is called during payment processing to record the transaction.
+</ParamField>
+
+## Returned state
+
+<ResponseField name="itemsParaComprar" type="Ref<object[]>">
+  The list of items to be purchased. Populated by `initializeCheckout`. Each item includes product fields plus `cantidad` (quantity) and a normalised `precio` field.
+
+  <Expandable title="item shape">
+    <ResponseField name="id" type="string | number">
+      Product ID from the `productos` table.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Product name.
+    </ResponseField>
+    <ResponseField name="cantidad" type="number">
+      Quantity to purchase.
+    </ResponseField>
+    <ResponseField name="precio" type="number">
+      Resolved price: `precio_descuento` if non-zero, otherwise `precio_venta`.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string">
+      ID of the seller; required for each item or initialization throws.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="direccionSeleccionada" type="Ref<object | null>">
+  The selected shipping address loaded from the `direcciones` table using the `direccionId` query param. `null` until `initializeCheckout` completes.
+</ResponseField>
+
+<ResponseField name="tarjetasGuardadas" type="Ref<object[]>">
+  Saved credit cards for the authenticated user. Each entry comes from the `tarjetas` table and contains `id`, `titular`, `numero_tarjeta`, and `fecha_vencimiento`.
+</ResponseField>
+
+<ResponseField name="loading" type="Ref<boolean>">
+  `true` while any async operation (initialization, saving a card, deleting a card, or processing payment) is in progress. Initial value is `true`.
+</ResponseField>
+
+<ResponseField name="error" type="Ref<string | null>">
+  Human-readable error message set when any operation fails. `null` when no error is present.
+</ResponseField>
+
+## Computed properties
+
+<ResponseField name="checkoutTotal" type="ComputedRef<number>">
+  Sum of `precio × cantidad` for every item in `itemsParaComprar`. Automatically re-computed when the items array changes.
+
+  ```javascript
+  // Internally:
+  itemsParaComprar.value.reduce((total, item) => {
+    const price = parseFloat(item.precio || item.precio_venta || 0)
+    const qty   = parseInt(item.cantidad || 1, 10)
+    return total + price * qty
+  }, 0)
+  ```
+</ResponseField>
+
+## Functions
+
+### `initializeCheckout()`
+
+Loads the shipping address, saved cards, and items to purchase in parallel. Sets `loading` and `error` accordingly. Call this once on component mount.
+
+```javascript
+async function initializeCheckout(): Promise<void>
+```
+
+**Behaviour:**
+- Calls `_cargarDireccion()` first (requires `query.direccionId`).
+- Then runs `_cargarTarjetas()` and `_cargarItemsParaCheckout()` in parallel via `Promise.all`.
+- If `buyNowId` is present in the query, fetches that single product from Supabase and sets `cantidad` from `query.qty`.
+- If no `buyNowId`, uses `cartStore.items`. Throws if the cart is empty or any item lacks a `vendedor_id`.
+
+<Warning>
+  Always await `initializeCheckout` before attempting to read `itemsParaComprar`, `direccionSeleccionada`, or `tarjetasGuardadas`. The composable starts with `loading = true`.
+</Warning>
+
+---
+
+### `guardarNuevaTarjeta(nuevaTarjeta)`
+
+Validates and persists a new credit card to the `tarjetas` table, then refreshes `tarjetasGuardadas`.
+
+```javascript
+async function guardarNuevaTarjeta(
+  nuevaTarjeta: {
+    numero: string
+    vencimiento: string
+    cvv: string
+    titular: string
+  }
+): Promise<object | null>
+```
+
+<ParamField path="nuevaTarjeta" type="object" required>
+  Card data to save.
+
+  <Expandable title="properties">
+    <ParamField path="numero" type="string" required>
+      Raw card number string (spaces and non-digits are stripped). Must resolve to exactly 16 digits.
+    </ParamField>
+    <ParamField path="vencimiento" type="string" required>
+      Expiry date in `MM/YY` or `MM/YYYY` format. Must be a future date.
+    </ParamField>
+    <ParamField path="cvv" type="string" required>
+      3 or 4 digit CVV/CVC code.
+    </ParamField>
+    <ParamField path="titular" type="string" required>
+      Cardholder name. Stored trimmed.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+**Returns:** The newly inserted `tarjetas` row, or `null` if validation fails or a Supabase error occurs. On failure, `error` is set with a descriptive message (including a duplicate-card check).
+
+```javascript
+const savedCard = await guardarNuevaTarjeta({
+  numero: '4111 1111 1111 1111',
+  vencimiento: '12/27',
+  cvv: '123',
+  titular: 'Jane Doe',
+})
+
+if (savedCard) {
+  console.log('Saved card ID:', savedCard.id)
+}
+```
+
+---
+
+### `eliminarTarjeta(cardId)`
+
+Deletes a saved card by its primary key and removes it from the `tarjetasGuardadas` array in place.
+
+```javascript
+async function eliminarTarjeta(cardId: number | string): Promise<boolean>
+```
+
+<ParamField path="cardId" type="number | string" required>
+  The `id` of the card to delete from the `tarjetas` table.
+</ParamField>
+
+**Returns:** `true` on success, `false` if the Supabase delete fails.
+
+```javascript
+const ok = await eliminarTarjeta(cardId)
+if (!ok) console.error(error.value)
+```
+
+---
+
+### `procesarPago(tarjeta, cvv)`
+
+Executes the full payment sequence: simulates the charge, deducts stock via an RPC call, records the sale, clears the cart, and returns the data needed to show a success screen and generate a PDF ticket.
+
+```javascript
+async function procesarPago(
+  tarjeta: object,
+  cvv: string
+): Promise<{ purchaseDataForTicket: object; detallesCompraParaExito: object } | null>
+```
+
+<ParamField path="tarjeta" type="object" required>
+  The selected card object from `tarjetasGuardadas`. Must include `numero_tarjeta` and `numero_tarjeta_display`.
+</ParamField>
+
+<ParamField path="cvv" type="string" required>
+  CVV string for the selected card. Must be at least 3 characters.
+</ParamField>
+
+**Returns:** An object with two keys, or `null` if any step fails.
+
+<ResponseField name="purchaseDataForTicket" type="object">
+  Formatted data for the `useTicketGenerator` composable.
+
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">
+      Hyphen-joined sale IDs (e.g., `"42-43"` for a multi-seller cart).
+    </ResponseField>
+    <ResponseField name="fecha" type="Date">
+      JavaScript `Date` object at time of purchase.
+    </ResponseField>
+    <ResponseField name="items" type="object[]">
+      Purchased items with normalised `nombre` and `precio` fields.
+    </ResponseField>
+    <ResponseField name="subtotal" type="number">
+      Equal to `checkoutTotal`.
+    </ResponseField>
+    <ResponseField name="discount" type="number">
+      Always `0` (reserved for future discount logic).
+    </ResponseField>
+    <ResponseField name="total" type="number">
+      Equal to `checkoutTotal`.
+    </ResponseField>
+    <ResponseField name="paymentMethod" type="string">
+      Human-readable string, e.g., `"Visa (•••• 1234)"`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="detallesCompraParaExito" type="object">
+  Data for the order-success page.
+
+  <Expandable title="properties">
+    <ResponseField name="items" type="object[]">
+      Same as `purchaseDataForTicket.items`.
+    </ResponseField>
+    <ResponseField name="total" type="number">
+      Order total.
+    </ResponseField>
+    <ResponseField name="direccion" type="object">
+      Full address object from `direccionSeleccionada`.
+    </ResponseField>
+    <ResponseField name="metodoPago" type="string">
+      Same as `purchaseDataForTicket.paymentMethod`.
+    </ResponseField>
+    <ResponseField name="ticketId" type="string">
+      Same as `purchaseDataForTicket.id`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Side effects:**
+- Calls Supabase RPC `actualizar_stock_multi` to decrement inventory.
+- Calls `ventasStore.crearVentaEnLinea()` to record the transaction.
+- Calls `cartStore.removeProductsByIds()` unless `query.buyNowId` is set.
+
+<Warning>
+  `procesarPago` returns `null` and sets `error` if `tarjeta` is missing, `cvv` is shorter than 3 characters, the RPC call fails, or the sale cannot be recorded. Always check the return value before navigating away.
+</Warning>
+
+```javascript
+const result = await procesarPago(selectedCard.value, cvv.value)
+if (result) {
+  await generatePdf(result.purchaseDataForTicket)
+  router.push({ name: 'OrderSuccess', state: result.detallesCompraParaExito })
+}
+```

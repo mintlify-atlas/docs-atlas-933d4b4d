@@ -1,0 +1,95 @@
+---
+title: "Customer"
+description: "What the customer role can do in S-mart, including the full purchase flow and order tracking."
+---
+
+The `cliente` role is the default assigned to every new account. Customers can browse the store, purchase products, and track their deliveries. They cannot list products for sale or access any seller or admin panels.
+
+## What a customer can do
+
+<CardGroup cols={2}>
+  <Card title="Browse the store" icon="search">
+    View all products at `/tienda` with category filters and search.
+  </Card>
+  <Card title="View product detail" icon="package">
+    See full product information, images, and pricing at `/producto/:id`.
+  </Card>
+  <Card title="Shopping cart" icon="shopping-cart">
+    Add items, adjust quantities, and review the order before checkout at `/carrito`.
+  </Card>
+  <Card title="Checkout & payment" icon="credit-card">
+    Pay by card at `/pago-tarjeta` after selecting a delivery address.
+  </Card>
+  <Card title="Order tracking" icon="map-pin">
+    Track shipments in real time at `/seguimiento`.
+  </Card>
+  <Card title="Chat with sellers" icon="message-square">
+    Contact sellers directly through the in-app chat at `/mis-chats`.
+  </Card>
+</CardGroup>
+
+## Accessible routes
+
+| Route | Description |
+|---|---|
+| `/tienda` | Product catalog |
+| `/producto/:id` | Product detail page |
+| `/carrito` | Shopping cart |
+| `/seleccionar-direccion` | Choose a saved delivery address |
+| `/agregar-domicilio` | Add a new delivery address |
+| `/pago-tarjeta` | Card payment |
+| `/perfil` | User profile |
+| `/mis-chats` | In-app chat |
+| `/seguimiento` | Shipment tracking |
+| `/venta/:id` | Order detail |
+
+## Purchase flow
+
+<Steps>
+  <Step title="Browse the store">
+    Navigate to `/tienda`. Products are displayed in a grid. Use category filters or the search bar to find items.
+  </Step>
+  <Step title="View product detail">
+    Click any product to open its detail page at `/producto/:id`. Review the description, price, discount price (if available), and stock level.
+  </Step>
+  <Step title="Add to cart">
+    Click **Add to cart**. The item appears in the cart at `/carrito` with the selected quantity. Adjust quantities or remove items as needed.
+  </Step>
+  <Step title="Select a delivery address">
+    Proceed to checkout. You are directed to `/seleccionar-direccion` to pick a saved address. If none exist, add one at `/agregar-domicilio`.
+  </Step>
+  <Step title="Pay by card">
+    Enter card details at `/pago-tarjeta`. The payment is processed and the order is recorded.
+  </Step>
+  <Step title="Confirmation">
+    On success, you land on the `/compra-exitosa` page. The order is created and assigned a tracking number.
+  </Step>
+</Steps>
+
+<Tip>
+You must be signed in to complete payment and save addresses. The router will redirect you to `/login` and return you to checkout after authentication.
+</Tip>
+
+## Order tracking flow
+
+<Steps>
+  <Step title="Open tracking">
+    Go to `/seguimiento` from your profile or the post-purchase confirmation screen.
+  </Step>
+  <Step title="View shipment status">
+    The page shows the current status of all your active shipments — for example, *Preparing*, *Shipped*, or *Delivered*.
+  </Step>
+  <Step title="View order detail">
+    Click any order to open `/venta/:id` for a full itemized breakdown including products, quantities, totals, and shipping address.
+  </Step>
+</Steps>
+
+## Auth store properties
+
+The auth store exposes `esCliente` and the composable exposes `isCliente` and `canBuy` for use in components that need to check customer access.
+
+```javascript
+import { useRole } from '@/composables/useRole'
+
+const { isCliente, canBuy } = useRole()
+```

@@ -1,0 +1,207 @@
+---
+title: "Product store"
+description: "Manages the product catalog and category list, including stock synchronization with the database."
+---
+
+## Overview
+
+`useProductStore` loads and caches the full product catalog and category list from Supabase. It also exposes helpers to update stock values locally (for optimistic UI updates) and to persist stock changes back to the database after a completed purchase.
+
+```javascript
+import { useProductStore } from '@/stores/products'
+```
+
+### Usage example
+
+```javascript
+<script setup>
+import { onMounted } from 'vue'
+import { useProductStore } from '@/stores/products'
+
+const productStore = useProductStore()
+
+onMounted(async () => {
+  await productStore.fetchProducts()
+  await productStore.fetchCategorias()
+})
+
+// Access products reactively in the template
+// productStore.products, productStore.categorias
+</script>
+```
+
+---
+
+## State
+
+<ResponseField name="products" type="Product[]">
+  Array of all products loaded from the `productos` table. Initial value: `[]`.
+
+  <Expandable title="Product properties">
+    <ResponseField name="id" type="number">
+      Unique product identifier.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Product display name (mapped from `nombre`).
+    </ResponseField>
+    <ResponseField name="price" type="string">
+      Final price formatted as a currency string (e.g., `"$12.99"`). Reflects the discount price when one is active.
+    </ResponseField>
+    <ResponseField name="originalPrice" type="string | null">
+      Pre-discount price formatted as a currency string. `null` when no discount is active.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Product description.
+    </ResponseField>
+    <ResponseField name="imageUrl" type="string">
+      URL to the product image.
+    </ResponseField>
+    <ResponseField name="precio" type="number">
+      Final price as a raw number. Use this for calculations.
+    </ResponseField>
+    <ResponseField name="precioOriginal" type="number">
+      Original sale price as a raw number (always `precio_venta` from the database).
+    </ResponseField>
+    <ResponseField name="stock" type="number">
+      Current available stock quantity.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string">
+      ID of the vendor who owns this product.
+    </ResponseField>
+    <ResponseField name="categoria" type="string">
+      Category name the product belongs to.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="categorias" type="Categoria[]">
+  Array of all product categories loaded from the `categoria` table. Initial value: `[]`.
+
+  <Expandable title="Categoria properties">
+    <ResponseField name="nombre" type="string">
+      Category name.
+    </ResponseField>
+    <ResponseField name="descripcion" type="string">
+      Category description.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while `fetchProducts` is in progress. Initial value: `true`.
+</ResponseField>
+
+<ResponseField name="error" type="string | null">
+  Error message from the last failed `fetchProducts` call. `null` when no error has occurred. Initial value: `null`.
+</ResponseField>
+
+---
+
+## Actions
+
+### `fetchProducts`
+
+Fetches all products from the `productos` table, ordered by ID descending, and maps them into the normalized `Product` shape. Sets `loading` and `error` accordingly.
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves once `products` is populated. On error, sets `error` and leaves `products` unchanged.
+</ResponseField>
+
+```javascript
+const productStore = useProductStore()
+await productStore.fetchProducts()
+console.log(productStore.products) // Product[]
+```
+
+---
+
+### `fetchCategorias`
+
+Fetches all rows from the `categoria` table, ordered alphabetically by name.
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves once `categorias` is populated. Logs errors to the console but does not set `error` state.
+</ResponseField>
+
+```javascript
+const productStore = useProductStore()
+await productStore.fetchCategorias()
+console.log(productStore.categorias) // Categoria[]
+```
+
+---
+
+### `decreaseStock`
+
+Decrements a product's `stock` in the local store. Use this for optimistic UI updates before a purchase is confirmed in the database.
+
+<ParamField path="productId" type="number" required>
+  ID of the product whose stock should decrease.
+</ParamField>
+
+<ParamField path="quantity" type="number" required>
+  Amount to subtract from the current stock value.
+</ParamField>
+
+```javascript
+// Optimistically reduce stock when item is added to cart
+productStore.decreaseStock(42, 1)
+```
+
+---
+
+### `increaseStock`
+
+Increments a product's `stock` in the local store. Use this to reverse an optimistic decrement (e.g., when an item is removed from the cart).
+
+<ParamField path="productId" type="number" required>
+  ID of the product whose stock should increase.
+</ParamField>
+
+<ParamField path="quantity" type="number" required>
+  Amount to add to the current stock value.
+</ParamField>
+
+```javascript
+// Restore stock when user removes item from cart
+productStore.increaseStock(42, 1)
+```
+
+---
+
+### `updateStockInDB`
+
+Persists the current local stock values for each item in `cartItems` back to the `productos` table in Supabase. Run this after a purchase is finalized.
+
+<Warning>
+  This function calls `decreaseStock` or `increaseStock` before being called — it reads the already-updated local `stock` value from the store and writes it to the database. Make sure local stock has been adjusted first.
+</Warning>
+
+<ParamField path="cartItems" type="CartItem[]" required>
+  The cart items from a completed purchase. Each item must have an `id` matching a product in `products`.
+</ParamField>
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves when all Supabase update calls complete. Throws (and shows an alert) if any update fails.
+</ResponseField>
+
+```javascript
+import { useProductStore } from '@/stores/products'
+import { useCartStore } from '@/stores/cartStore'
+
+const productStore = useProductStore()
+const cartStore = useCartStore()
+
+async function completePurchase() {
+  // 1. Decrease stock locally for each cart item
+  for (const item of cartStore.items) {
+    productStore.decreaseStock(item.id, item.cantidad)
+  }
+
+  // 2. Persist updated stock values to the database
+  await productStore.updateStockInDB(cartStore.items)
+
+  // 3. Clear the cart
+  cartStore.clearCart()
+}
+```

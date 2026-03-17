@@ -1,0 +1,139 @@
+---
+title: "Notification store"
+description: "Provides stock alert notifications for low-stock and out-of-stock products, scoped by user role."
+---
+
+## Overview
+
+`useNotificationStore` fetches and exposes stock alert data from the `productos` table. Administrators see alerts for all products across all vendors. Vendors see only alerts for their own products.
+
+```javascript
+import { useNotificationStore } from '@/stores/notificationStore'
+```
+
+### Usage example
+
+```javascript
+<script setup>
+import { onMounted } from 'vue'
+import { useNotificationStore } from '@/stores/notificationStore'
+
+const notifications = useNotificationStore()
+
+onMounted(() => notifications.fetchStockAlerts())
+</script>
+
+<template>
+  <span v-if="notifications.totalAlertCount > 0">
+    {{ notifications.totalAlertCount }} stock alerts
+  </span>
+</template>
+```
+
+---
+
+## Constant
+
+<ResponseField name="LOW_STOCK_THRESHOLD" type="number">
+  The stock level at or below which a product is considered low-stock. Value: `5`.
+
+  Products with `stock === 0` are classified as out-of-stock. Products with `0 < stock <= 5` are classified as low-stock.
+</ResponseField>
+
+---
+
+## State
+
+<ResponseField name="lowStockItems" type="StockAlertItem[]">
+  Products with stock between 1 and `LOW_STOCK_THRESHOLD` (inclusive). Initial value: `[]`.
+
+  <Expandable title="StockAlertItem properties">
+    <ResponseField name="id" type="number">
+      Product ID.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Product name.
+    </ResponseField>
+    <ResponseField name="stock" type="number">
+      Current stock count.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string">
+      ID of the vendor who owns this product. Available so admins can contact the vendor directly.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="outOfStockItems" type="StockAlertItem[]">
+  Products with `stock === 0`. Same shape as `lowStockItems`. Initial value: `[]`.
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while `fetchStockAlerts` is running. Acts as a debounce guard — a second call while loading is a no-op. Initial value: `false`.
+</ResponseField>
+
+<ResponseField name="error" type="string | null">
+  Error message set when `fetchStockAlerts` fails. `null` when no error has occurred. Initial value: `null`.
+</ResponseField>
+
+---
+
+## Computed properties
+
+<ResponseField name="lowStockCount" type="number">
+  Number of items in `lowStockItems`.
+</ResponseField>
+
+<ResponseField name="outOfStockCount" type="number">
+  Number of items in `outOfStockItems`.
+</ResponseField>
+
+<ResponseField name="totalAlertCount" type="number">
+  `lowStockCount + outOfStockCount`. Use this to drive notification badges.
+</ResponseField>
+
+---
+
+## Actions
+
+### `fetchStockAlerts`
+
+Queries the `productos` table for out-of-stock and low-stock items. The query is automatically scoped by role:
+
+- **Vendedor** — results are filtered to `vendedor_id === authStore.usuario.id`.
+- **Administrador** — no filter applied; all products are returned.
+
+<Info>
+  This action requires an authenticated user. If `authStore.usuario` is `null`, the function exits immediately without making any network requests.
+</Info>
+
+<Warning>
+  Calling `fetchStockAlerts` while a previous call is still loading is a no-op. The store checks `loading` before starting a new request.
+</Warning>
+
+<ResponseField name="returns" type="Promise<void>">
+  Resolves once both `outOfStockItems` and `lowStockItems` are populated (or `error` is set on failure).
+</ResponseField>
+
+```javascript
+import { useNotificationStore } from '@/stores/notificationStore'
+
+const notifications = useNotificationStore()
+
+// Fetch alerts — behavior depends on the current user's role
+await notifications.fetchStockAlerts()
+
+console.log(notifications.outOfStockItems) // StockAlertItem[]
+console.log(notifications.lowStockItems)   // StockAlertItem[]
+console.log(notifications.totalAlertCount) // number
+```
+
+---
+
+### `clearAlerts`
+
+Resets all alert arrays and clears `error` and `loading`. Use this when the user logs out or when you want to force a fresh reload on the next `fetchStockAlerts` call.
+
+```javascript
+notifications.clearAlerts()
+// lowStockItems === [], outOfStockItems === [], error === null, loading === false
+```

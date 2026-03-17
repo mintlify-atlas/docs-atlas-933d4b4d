@@ -1,0 +1,251 @@
+---
+title: "useCreditCardFormatters"
+description: "A stateless collection of formatting and validation utilities for credit card payment forms."
+---
+
+`useCreditCardFormatters` returns pure utility functions — no reactive state is involved. Use it to format card numbers and expiry dates as the user types, validate inputs before submission, detect card networks, and display stored cards in a human-readable format.
+
+<Tip>
+  This composable is used internally by `usePaymentCheckout` for validation. You can also import it independently in any payment form component.
+</Tip>
+
+## Import
+
+```javascript
+import { useCreditCardFormatters } from '@/composables/Payment/useCreditCardFormatters'
+```
+
+## Basic usage
+
+```vue
+<script setup>
+import { ref } from 'vue'
+import { useCreditCardFormatters } from '@/composables/Payment/useCreditCardFormatters'
+
+const {
+  formatCardNumberInput,
+  formatExpirationDateInput,
+  validateCardNumber,
+  validateExpirationDate,
+  getCardType,
+  getLastFour,
+  formatExpiryDisplay,
+} = useCreditCardFormatters()
+
+const cardNumber = ref('')
+const expiry = ref('')
+const cvv = ref('')
+
+// Format as the user types
+function onCardInput(e) {
+  cardNumber.value = formatCardNumberInput(e.target.value)
+}
+
+function onExpiryInput(e) {
+  expiry.value = formatExpirationDateInput(e.target.value)
+}
+
+// Validate on submit
+function handleSubmit() {
+  if (!validateCardNumber(cardNumber.value)) {
+    alert('Card number must be 16 digits.')
+    return
+  }
+  if (!validateExpirationDate(expiry.value)) {
+    alert('Expiry date is invalid or in the past.')
+    return
+  }
+  if (cvv.value.replace(/\D/g, '').length < 3) {
+    alert('CVV must be 3 or 4 digits.')
+    return
+  }
+  // proceed...
+}
+</script>
+
+<template>
+  <input :value="cardNumber" @input="onCardInput" placeholder="1234 5678 9012 3456" maxlength="19" />
+  <input :value="expiry" @input="onExpiryInput" placeholder="MM/YY" maxlength="5" />
+  <input v-model="cvv" placeholder="CVV" maxlength="4" />
+</template>
+```
+
+## Returned functions
+
+All functions are synchronous and free of side effects.
+
+---
+
+### `validateCardNumber(number)`
+
+Strips all non-digit characters and checks that exactly 16 digits remain.
+
+```javascript
+function validateCardNumber(number: string): string | null
+```
+
+<ParamField path="number" type="string" required>
+  Raw card number, with or without spaces/dashes.
+</ParamField>
+
+**Returns:** The 16-digit clean number string if valid, `null` otherwise.
+
+```javascript
+validateCardNumber('4111 1111 1111 1111') // '4111111111111111'
+validateCardNumber('1234')                 // null
+```
+
+---
+
+### `validateExpirationDate(date)`
+
+Checks that the expiry string matches `MM/YY` or `MM/YYYY` and represents a date that has not yet passed.
+
+```javascript
+function validateExpirationDate(date: string): boolean
+```
+
+<ParamField path="date" type="string" required>
+  Expiry date string in `MM/YY` or `MM/YYYY` format.
+</ParamField>
+
+**Returns:** `true` if the format is valid and the card has not expired; `false` otherwise.
+
+<Note>
+  A two-digit year is interpreted using the current century prefix (e.g., `27` becomes `2027`).
+</Note>
+
+```javascript
+validateExpirationDate('12/27') // true  (assuming 2027 is in the future)
+validateExpirationDate('01/20') // false (past date)
+validateExpirationDate('13/27') // false (invalid month)
+```
+
+---
+
+### `formatCardNumberInput(value)`
+
+Formats a card number string for display in an `<input>` field by inserting a space every four digits. Caps output at 19 characters (16 digits + 3 spaces).
+
+```javascript
+function formatCardNumberInput(value: string): string
+```
+
+<ParamField path="value" type="string" required>
+  The current value of the card number input, which may contain spaces or other characters from previous keystrokes.
+</ParamField>
+
+**Returns:** A formatted string in `XXXX XXXX XXXX XXXX` form.
+
+```javascript
+formatCardNumberInput('4111111111111111') // '4111 1111 1111 1111'
+formatCardNumberInput('4111 1111 1')      // '4111 1111 1'
+```
+
+<Tip>
+  Bind this to the `@input` event of your card number `<input>` and set `maxlength="19"` on the element to prevent overtyping.
+</Tip>
+
+---
+
+### `formatExpirationDateInput(value)`
+
+Formats an expiry date for display in an `<input>` field by inserting a `/` after the second digit. Limits output to `MM/YY` (5 characters).
+
+```javascript
+function formatExpirationDateInput(value: string): string
+```
+
+<ParamField path="value" type="string" required>
+  The current value of the expiry input.
+</ParamField>
+
+**Returns:** A formatted string in `MM/YY` form.
+
+```javascript
+formatExpirationDateInput('1227') // '12/27'
+formatExpirationDateInput('12')   // '12'
+formatExpirationDateInput('1')    // '1'
+```
+
+<Tip>
+  Bind this to `@input` and set `maxlength="5"` on the expiry `<input>` element.
+</Tip>
+
+---
+
+### `getLastFour(number)`
+
+Extracts the last four characters of a card number string. Safe to call with a stored raw number.
+
+```javascript
+function getLastFour(number: string): string
+```
+
+<ParamField path="number" type="string" required>
+  Full card number string.
+</ParamField>
+
+**Returns:** The last 4 characters of the string, or `'XXXX'` if the input is empty or falsy.
+
+```javascript
+getLastFour('4111111111111111') // '1111'
+getLastFour('')                 // 'XXXX'
+```
+
+---
+
+### `getCardType(number)`
+
+Detects the card network from the card number's prefix.
+
+```javascript
+function getCardType(number: string): string
+```
+
+<ParamField path="number" type="string" required>
+  Card number (raw or formatted). Non-digit characters are stripped before matching.
+</ParamField>
+
+**Returns:** One of `'Visa'`, `'MasterCard'`, `'Amex'`, or `'Tarjeta'` (generic fallback).
+
+| Prefix pattern | Returned value |
+|---|---|
+| Starts with `4` | `'Visa'` |
+| Starts with `51`–`55` | `'MasterCard'` |
+| Starts with `34` or `37` | `'Amex'` |
+| Any other prefix | `'Tarjeta'` |
+
+```javascript
+getCardType('4111111111111111') // 'Visa'
+getCardType('5500000000000004') // 'MasterCard'
+getCardType('378282246310005')  // 'Amex'
+getCardType('6011000990139424') // 'Tarjeta'
+getCardType(null)               // 'Card'
+```
+
+---
+
+### `formatExpiryDisplay(isoDate)`
+
+Converts an ISO 8601 date string (as stored in Supabase) to a short `MM/YY` display string.
+
+```javascript
+function formatExpiryDisplay(isoDate: string): string
+```
+
+<ParamField path="isoDate" type="string" required>
+  ISO date string, e.g., `'2027-12-31T23:59:59Z'` as stored in the `tarjetas.fecha_vencimiento` column.
+</ParamField>
+
+**Returns:** Formatted string in `MM/YY` form, or an empty string if the input is falsy.
+
+<Note>
+  Month and year are read from UTC values (`getUTCMonth`, `getUTCFullYear`) to avoid timezone-related off-by-one errors.
+</Note>
+
+```javascript
+formatExpiryDisplay('2027-12-31T23:59:59Z') // '12/27'
+formatExpiryDisplay('2030-01-31T23:59:59Z') // '01/30'
+formatExpiryDisplay('')                      // ''
+```

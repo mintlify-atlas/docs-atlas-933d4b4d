@@ -1,0 +1,102 @@
+---
+title: "Architecture overview"
+description: "High-level overview of S-mart's architecture, technology stack, and project structure."
+---
+
+S-mart is a full-stack e-commerce SaaS platform built as a single-page application. The frontend communicates directly with Supabase for authentication, data, and real-time events, while a separate Node.js/Express API handles business logic that requires server-side processing.
+
+## System architecture
+
+```
+┌─────────────────────────────────────┐
+│         Browser (Vue 3 SPA)         │
+│  Vite · Pinia · Vue Router 4        │
+└────────────────┬────────────────────┘
+                 │
+        ┌────────┴────────┐
+        │                 │
+        ▼                 ▼
+┌───────────────┐  ┌──────────────────┐
+│   Supabase    │  │  Node.js/Express │
+│               │  │   REST API       │
+│ • PostgreSQL  │  │  :3000           │
+│ • Auth (JWT)  │  └──────────────────┘
+│ • Realtime    │
+│ • Storage     │
+└───────────────┘
+```
+
+The Vue 3 frontend runs at `http://localhost:5173` in development and communicates with:
+
+- **Supabase** — directly via `@supabase/supabase-js` for authentication, database queries, and real-time subscriptions
+- **Node.js/Express API** — at `http://localhost:3000` for server-side operations
+
+## Project structure
+
+```
+S-mart/
+├── backend/           # REST API with Node.js/Express
+│   ├── src/
+│   └── package.json
+├── Frontend/          # Vue.js SPA
+│   ├── src/
+│   │   ├── components/
+│   │   ├── composables/
+│   │   ├── lib/
+│   │   ├── router/
+│   │   ├── stores/
+│   │   └── views/
+│   └── package.json
+└── README.md
+```
+
+## Database tables
+
+S-mart uses the following PostgreSQL tables managed through Supabase:
+
+| Table | Description |
+|-------|-------------|
+| `usuarios` | User profiles, roles, and account status |
+| `productos` | Product catalog with pricing, stock, and images |
+| `categoria` | Product categories |
+| `conversaciones` | Chat thread records between users |
+| `mensajes` | Individual chat messages |
+| `venta_en_linea` | Online orders with tracking and delivery info |
+| `purchase_history` | Point-of-sale (POS) transaction records |
+
+## User roles
+
+The platform supports four roles, each with distinct capabilities:
+
+| Role | Description |
+|------|-------------|
+| `cliente` | Browses products, manages cart, places orders |
+| `cajero` | Processes payments at the POS terminal |
+| `vendedor` | Manages inventory, products, and orders |
+| `administrador` | Full system control: users, products, categories, reports |
+
+## Technology decisions
+
+**Vue 3 Composition API**
+
+The project uses Vue 3 with `<script setup>` throughout. The Composition API allows logic to be organized by feature rather than by option type (`data`, `methods`, `computed`), which makes individual components easier to follow and reuse.
+
+**Pinia over Vuex**
+
+Pinia is the official Vue state management library and the direct successor to Vuex. It removes the need for mutations, supports TypeScript out of the box, and its store-composition pattern allows stores to import other stores — which S-mart uses for role-aware logic (e.g., `useVentasStore` and `useNotificationStore` both import `useAuthStore`).
+
+**Supabase as backend-as-a-service**
+
+Supabase provides a hosted PostgreSQL database, JWT-based authentication with session persistence, and a JavaScript SDK that the frontend queries directly. This reduces the volume of logic that must live in the Express API, reserving that layer for operations that cannot be performed client-side.
+
+<CardGroup cols={2}>
+  <Card title="Frontend architecture" href="/architecture/frontend">
+    Build tooling, directory structure, and component hierarchy.
+  </Card>
+  <Card title="State management" href="/architecture/state-management">
+    Pinia stores and how they compose together.
+  </Card>
+  <Card title="Routing" href="/architecture/routing">
+    Vue Router 4 configuration, guards, and route table.
+  </Card>
+</CardGroup>

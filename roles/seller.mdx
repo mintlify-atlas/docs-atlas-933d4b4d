@@ -1,0 +1,115 @@
+---
+title: "Seller"
+description: "What the seller role can do in S-mart, including product management, order management, and sales reports."
+---
+
+The `vendedor` role extends the customer role with product listing and order management capabilities. Sellers can add and edit their own products, view orders placed through their listings, and access sales reports. They do not have access to admin-only panels.
+
+## What a seller can do
+
+<CardGroup cols={2}>
+  <Card title="Add products" icon="plus">
+    Create new product listings with name, SKU, description, pricing, stock, category, and an uploaded image.
+  </Card>
+  <Card title="Edit products" icon="pencil">
+    Modify existing listings at `/EditarProducto/:id`.
+  </Card>
+  <Card title="Manage inventory" icon="package">
+    View all their products at `/VendedorProductos` and monitor stock levels.
+  </Card>
+  <Card title="Manage orders" icon="clipboard-list">
+    View orders placed through their products at `/vendedor/pedidos` and update order status.
+  </Card>
+  <Card title="Sales reports" icon="bar-chart">
+    Access the reports dashboard at `/reportes`.
+  </Card>
+  <Card title="Chat with customers" icon="message-square">
+    Respond to customer messages at `/mis-chats`.
+  </Card>
+</CardGroup>
+
+## Accessible routes
+
+Sellers have access to all customer routes plus the following:
+
+| Route | Description |
+|---|---|
+| `/vendedor` | Seller panel (product list) |
+| `/AgregarProducto` | Add a new product |
+| `/VendedorProductos` | View and manage all your products |
+| `/EditarProducto/:id` | Edit an existing product |
+| `/vendedor/pedidos` | Order management |
+| `/reportes` | Sales reports |
+
+## Product management workflow
+
+### Adding a product
+
+<Steps>
+  <Step title="Open the add product form">
+    Navigate to `/AgregarProducto`. The `VenderView` component renders the product creation form.
+  </Step>
+  <Step title="Fill in product details">
+    Complete all required fields:
+
+    | Field | Required | Notes |
+    |---|:---:|---|
+    | Name (`nombre`) | Yes | Display name shown to customers |
+    | SKU (`codigo`) | Yes | Internal stock-keeping code |
+    | Description (`descripcion`) | Yes | Shown on the product detail page |
+    | Category (`categoria`) | Yes | Selected from categories in Supabase |
+    | Stock | Yes | Must be 0 or greater |
+    | Sale price (`precio_venta`) | Yes | Must be greater than 0 |
+    | Discount price (`precio_descuento`) | No | Optional reduced price shown to customers |
+    | Image | Yes | Uploaded to Cloudinary; PNG or JPG up to 10 MB |
+  </Step>
+  <Step title="Upload an image">
+    Click the image area to open a file picker. A preview renders immediately. The image is uploaded to Cloudinary when the form is submitted.
+  </Step>
+  <Step title="Submit">
+    Click **Registrar producto**. The product is inserted into the `productos` table in Supabase. On success, you are redirected to `/VendedorProductos`.
+  </Step>
+</Steps>
+
+<Warning>
+All fields except discount price are required. Submitting without an image or with a price of 0 will display a validation error.
+</Warning>
+
+### Editing a product
+
+Navigate to `/VendedorProductos`, locate the product, and click **Edit**. This opens `/EditarProducto/:id` with the same form pre-filled. Submit to save changes.
+
+## Order management
+
+<Steps>
+  <Step title="Open order list">
+    Navigate to `/vendedor/pedidos`. The `VendedorPedidosView` fetches all orders from the `venta_en_linea` table where `vendedor_id` matches your user ID.
+  </Step>
+  <Step title="Filter by status">
+    Use the status filter to narrow orders by state — for example, *Pending*, *Shipped*, or *Delivered*.
+  </Step>
+  <Step title="View order detail">
+    Click any order to open `/venta/:id` with a full breakdown: products, quantities, totals, delivery address, and estimated delivery date.
+  </Step>
+  <Step title="Update order status">
+    Change the `seguimiento` (tracking/status) field on the order to reflect the current fulfillment state.
+  </Step>
+</Steps>
+
+## Auth store and composable properties
+
+```javascript
+import { useRole } from '@/composables/useRole'
+
+const { isVendedor, canSell } = useRole()
+// canSell is true for both vendedor and administrador
+```
+
+The auth store also exposes `esVendedor` directly:
+
+```javascript
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
+console.log(authStore.esVendedor) // true if role is 'vendedor'
+```

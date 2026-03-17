@@ -1,0 +1,211 @@
+---
+title: "Ventas store"
+description: "Records POS and online sales to Supabase and stores the last sale details for confirmation views."
+---
+
+## Overview
+
+`useVentasStore` handles the creation of sales records. It supports two sale modes:
+
+- **POS (point of sale)** — used by cashiers to record in-person transactions in the `purchase_history` table.
+- **Online** — used by customers to complete cart checkouts in the `venta_en_linea` table, with automatic delivery date calculation and shipment tracking initialization.
+
+```javascript
+import { useVentasStore } from '@/stores/ventas'
+```
+
+---
+
+## State
+
+<ResponseField name="ultimaVentaDetalles" type="any | null">
+  Stores the details of the most recently completed sale. Use this to populate order confirmation views without an additional database fetch. Initial value: `null`.
+</ResponseField>
+
+---
+
+## Actions
+
+### `crearVentaPOS`
+
+Records a point-of-sale transaction in the `purchase_history` table. The authenticated cashier's ID is read automatically from `useAuthStore`.
+
+<Warning>
+  Throws an `Error` if no user is authenticated (`'Cajero no autenticado'`). Make sure the cashier is signed in before calling this action.
+</Warning>
+
+<ParamField path="productos" type="object[]" required>
+  Array of product objects included in the sale. Stored as a JSONB array in `purchase_history.products`.
+</ParamField>
+
+<ParamField path="total" type="number" required>
+  Total monetary amount of the sale. Stored in `purchase_history.total_amount`.
+</ParamField>
+
+<ParamField path="metodoPago" type="string" required>
+  Payment method used (e.g., `'efectivo'`, `'tarjeta'`). Stored in `purchase_history.payment_method`.
+</ParamField>
+
+<ResponseField name="returns" type="Promise<object[]>">
+  Resolves with the inserted `purchase_history` row(s) returned by Supabase. Throws on database error.
+</ResponseField>
+
+```javascript
+import { useVentasStore } from '@/stores/ventas'
+import { useCartStore } from '@/stores/cartStore'
+
+const ventasStore = useVentasStore()
+const cartStore = useCartStore()
+
+async function procesarVentaPOS() {
+  const productos = cartStore.items.map(item => ({
+    id: item.id,
+    nombre: item.name,
+    cantidad: item.cantidad,
+    precio: item.precio,
+  }))
+
+  const data = await ventasStore.crearVentaPOS(
+    productos,
+    cartStore.subtotal,
+    'efectivo'
+  )
+
+  ventasStore.setUltimaVenta(data[0])
+  cartStore.clearCart()
+}
+```
+
+---
+
+### `crearVentaEnLinea`
+
+Records a unified online sale in the `venta_en_linea` table from the current cart contents. Automatically:
+
+- Calculates the total from cart item prices and quantities.
+- Sets `fecha_estimada_entrega` to 7 days from today (ISO date string).
+- Initializes `seguimiento` with a single `{ estado: 'Pendiente', fecha: <now ISO> }` entry.
+- Assigns `vendedor_id` from the first cart item as a reference vendor.
+
+<Warning>
+  Throws an `Error` if no user is authenticated (`'Cliente no autenticado'`). The customer must be signed in before calling this action.
+</Warning>
+
+<ParamField path="itemsDelCarrito" type="CartItem[]" required>
+  The cart items to include in the sale. Each item provides `id`, `name`, `cantidad`, `precio` (or `price` / `precio_venta` as fallback), `imagen_url` (or `imageUrl`), and `vendedor_id`.
+</ParamField>
+
+<ParamField path="metodoPago" type="string" required>
+  Payment method (e.g., `'tarjeta'`, `'transferencia'`).
+</ParamField>
+
+<ParamField path="direccionId" type="number" required>
+  ID of the customer's selected shipping address from the `direcciones` table.
+</ParamField>
+
+<ResponseField name="returns" type="Promise<VentaEnLinea[]>">
+  Resolves with the inserted `venta_en_linea` row(s). Throws on authentication failure or database error.
+
+  <Expandable title="VentaEnLinea properties">
+    <ResponseField name="cliente_id" type="string">
+      ID of the authenticated customer.
+    </ResponseField>
+    <ResponseField name="vendedor_id" type="string | null">
+      Reference vendor ID (taken from the first cart item).
+    </ResponseField>
+    <ResponseField name="productos" type="VentaProducto[]">
+      Array of products included in the sale.
+
+      <Expandable title="VentaProducto properties">
+        <ResponseField name="producto_id" type="number">
+          Product ID.
+        </ResponseField>
+        <ResponseField name="nombre" type="string">
+          Product name at time of purchase.
+        </ResponseField>
+        <ResponseField name="cantidad" type="number">
+          Quantity purchased.
+        </ResponseField>
+        <ResponseField name="precio_unitario" type="number">
+          Unit price at time of purchase.
+        </ResponseField>
+        <ResponseField name="imagen_url" type="string | null">
+          Product image URL.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="monto_total" type="number">
+      Total order amount (sum of `precio_unitario × cantidad` for all products).
+    </ResponseField>
+    <ResponseField name="metodo_pago" type="string">
+      Payment method used.
+    </ResponseField>
+    <ResponseField name="direccion_id" type="number">
+      Shipping address ID.
+    </ResponseField>
+    <ResponseField name="fecha_estimada_entrega" type="string">
+      Estimated delivery date in `YYYY-MM-DD` format (today + 7 days).
+    </ResponseField>
+    <ResponseField name="seguimiento" type="SeguimientoEstado[]">
+      Shipment tracking history. Initialized with a single `Pendiente` entry.
+
+      <Expandable title="SeguimientoEstado properties">
+        <ResponseField name="estado" type="string">
+          Shipment status label (e.g., `'Pendiente'`, `'Enviado'`, `'Entregado'`).
+        </ResponseField>
+        <ResponseField name="fecha" type="string">
+          ISO 8601 timestamp when this status was recorded.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```javascript
+import { useVentasStore } from '@/stores/ventas'
+import { useCartStore } from '@/stores/cartStore'
+import { useProductStore } from '@/stores/products'
+
+const ventasStore = useVentasStore()
+const cartStore = useCartStore()
+const productStore = useProductStore()
+
+async function checkout(direccionId) {
+  // Decrease stock locally
+  for (const item of cartStore.items) {
+    productStore.decreaseStock(item.id, item.cantidad)
+  }
+
+  // Persist updated stock to the database
+  await productStore.updateStockInDB(cartStore.items)
+
+  // Record the sale
+  const [venta] = await ventasStore.crearVentaEnLinea(
+    cartStore.items,
+    'tarjeta',
+    direccionId
+  )
+
+  // Store for confirmation view
+  ventasStore.setUltimaVenta(venta)
+
+  // Clear the cart
+  cartStore.clearCart()
+}
+```
+
+---
+
+### `setUltimaVenta`
+
+Stores arbitrary sale details in `ultimaVentaDetalles` so that a confirmation view can access them without an additional network request.
+
+<ParamField path="detalles" type="any" required>
+  The sale record or summary object to store. Typically the row returned by `crearVentaPOS` or `crearVentaEnLinea`.
+</ParamField>
+
+```javascript
+ventasStore.setUltimaVenta(ventaData)
+// Later, in the confirmation component:
+console.log(ventasStore.ultimaVentaDetalles)
+```

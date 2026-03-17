@@ -1,0 +1,140 @@
+---
+title: "Cashier"
+description: "What the cashier role can do in S-mart, including operating the POS panel, processing in-store purchases, and generating reports."
+---
+
+The `cajero` role provides access to the point-of-sale (POS) panel. Cashiers process walk-in purchases, generate printed tickets, perform end-of-day cash register closings, and produce daily sales reports. They do not have access to the online store checkout or product management.
+
+## What a cashier can do
+
+<CardGroup cols={2}>
+  <Card title="POS panel" icon="monitor">
+    Access the cashier panel at `/cajero` to process in-store transactions.
+  </Card>
+  <Card title="Process purchases" icon="shopping-bag">
+    Select products from inventory, adjust quantities, apply coupons, and complete sales.
+  </Card>
+  <Card title="Generate tickets" icon="receipt">
+    Print a PDF ticket automatically after each completed transaction.
+  </Card>
+  <Card title="Cash register closing" icon="lock">
+    Perform a cierre de caja (end-of-day closing) secured by a 4-digit PIN.
+  </Card>
+  <Card title="Daily reports" icon="bar-chart">
+    Generate a detailed PDF report of all sales made during the current day.
+  </Card>
+  <Card title="View reports" icon="file-text">
+    Access the broader sales report dashboard at `/reportes`.
+  </Card>
+</CardGroup>
+
+## Accessible routes
+
+| Route | Description |
+|---|---|
+| `/cajero` | POS panel |
+| `/perfil` | User profile |
+| `/mis-chats` | In-app chat |
+| `/seguimiento` | Shipment tracking |
+| `/venta/:id` | Order detail |
+| `/reportes` | Sales reports |
+
+## POS panel workflow
+
+The `CajeroView` at `/cajero` is the main workspace. It is divided into two columns:
+
+- **Left column**: product selector and purchase history
+- **Right column**: shopping cart, payment summary, and action buttons
+
+<Steps>
+  <Step title="Select products">
+    Use the product selector to find items by name or category. Click a product to add it to the cart. Stock is decremented in real time; you cannot add more than the available stock.
+  </Step>
+  <Step title="Adjust quantities or remove items">
+    In the shopping cart on the right, increase or decrease quantities with the +/– controls, or remove an item entirely. Stock is restored when items are removed.
+  </Step>
+  <Step title="Apply a coupon (optional)">
+    Enter a coupon code in the purchase summary. The system validates the code against the `cupones` table in Supabase. Valid coupons apply either a percentage or fixed-amount discount.
+  </Step>
+  <Step title="Select a payment method">
+    Choose the payment method (cash, card, etc.) in the purchase summary panel.
+  </Step>
+  <Step title="Complete the purchase">
+    Click **Checkout**. The sale is written to the `purchase_history` table with the cashier's user ID, the product list, the total amount, and the payment method. Stock is updated in the database. A PDF ticket is generated and downloaded automatically.
+  </Step>
+  <Step title="Review purchase history">
+    Completed transactions appear in the purchase history panel on the left. Each entry shows the total, payment method, date, and a truncated cashier ID.
+  </Step>
+</Steps>
+
+<Tip>
+If a coupon is tied to a specific `producto_id`, it only applies when that product is in the cart.
+</Tip>
+
+## Cash register closing (cierre de caja)
+
+The closing process is protected by `cierre_code` — a 4-digit PIN stored in the `codigo_entrada_cajero` table and joined onto the user profile when the session loads.
+
+<Steps>
+  <Step title="Initiate closing">
+    Click **Hacer Cierre de Caja** in the right column. The button is disabled if there are no sales in the current session's purchase history.
+  </Step>
+  <Step title="Enter your PIN">
+    A `SecurityCodeModal` appears prompting you for your 4-digit `cierre_code`. If you have not been assigned a code, contact an administrator.
+  </Step>
+  <Step title="Confirm">
+    After the correct PIN is entered, the on-screen purchase history is cleared. A closing report PDF is generated from the `purchase_history` table filtered to your user ID and today's date.
+  </Step>
+</Steps>
+
+<Warning>
+The `cierre_code` must be assigned by an administrator from the `/admin/usuarios` panel before a cashier can perform a closing or delete a transaction from history.
+</Warning>
+
+## Daily report generation
+
+<Steps>
+  <Step title="Initiate report">
+    Click **Generar Reporte del Día**. A `SecurityCodeModal` appears requiring a 5-digit code (`55555`).
+  </Step>
+  <Step title="Confirm">
+    Enter the code to confirm. The system queries all records in `purchase_history` where `cashier_id` matches your user ID and `created_at` falls within today, then generates a detailed multi-page PDF.
+  </Step>
+</Steps>
+
+## cierre_code reference
+
+The `cierre_code` is loaded onto `authStore.perfil` during session initialization:
+
+```javascript
+// stores/auth.js — cargarPerfil()
+const { data } = await supabase
+  .from('usuarios')
+  .select(`*, codigo_entrada_cajero ( codigo )`)
+  .eq('id', usuario.value.id)
+  .maybeSingle()
+
+perfil.value.cierre_code = data.codigo_entrada_cajero?.codigo ?? null
+```
+
+In `CajeroView`, the modal reads this value directly:
+
+```javascript
+:security-code="authStore.perfil?.cierre_code || 'INVALID'"
+```
+
+## Auth store and composable properties
+
+```javascript
+import { useRole } from '@/composables/useRole'
+
+const { isCajero } = useRole()
+```
+
+The auth store exposes `esCajero`:
+
+```javascript
+import { useAuthStore } from '@/stores/auth'
+const authStore = useAuthStore()
+console.log(authStore.esCajero) // true if role is 'cajero'
+```

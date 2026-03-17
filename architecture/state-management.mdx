@@ -1,0 +1,262 @@
+---
+title: "State management"
+description: "Pinia stores used in S-mart, their responsibilities, and how to compose them in components and other stores."
+---
+
+S-mart uses [Pinia](https://pinia.vuejs.org/) for client-side state management. Pinia is the official successor to Vuex and is included in the Vue ecosystem. All stores are defined with the Composition API style (`defineStore` with a setup function), which mirrors how components are written.
+
+## Why Pinia
+
+- No mutations — state is updated directly in actions
+- Stores can import other stores without circular dependency issues
+- First-class TypeScript support
+- Lightweight and tree-shakeable
+- Integrates with Vue DevTools out of the box
+
+## Stores
+
+### useAuthStore (`stores/auth.js`)
+
+Manages the Supabase user session, the user's profile fetched from the `usuarios` table, and role-based computed flags.
+
+**State**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `usuario` | `SupabaseUser \| null` | The active Supabase auth user object |
+| `perfil` | `PerfilUsuario \| null` | Extended profile from the `usuarios` table |
+| `loading` | `boolean` | True while the session is being initialized |
+
+**Computed**
+
+| Getter | Description |
+|--------|-------------|
+| `rolUsuario` | Current user's role string (`'cliente'`, `'vendedor'`, `'cajero'`, `'administrador'`, `'invitado'`) |
+| `esAdmin` | `true` if role is `'administrador'` |
+| `esVendedor` | `true` if role is `'vendedor'` |
+| `esCliente` | `true` if role is `'cliente'` |
+| `esCajero` | `true` if role is `'cajero'` |
+| `esInvitado` | `true` if role is `'invitado'` |
+| `estaSuspendido` | `true` if the user account is suspended |
+
+**Key actions**
+
+- `inicializarSesion()` — called once in `main.js` before mounting; retrieves the Supabase session and loads the profile
+- `cargarPerfil()` — fetches the user's row from `usuarios`, including the cashier entry code via a join
+- `cerrarSesion()` — signs out from Supabase, clears state, and navigates to `/login`
+- `setRouter(routerInstance)` — injects the router instance so the store can perform redirects
+
+```javascript
+// src/stores/auth.js (excerpt)
+export const useAuthStore = defineStore('auth', () => {
+  const usuario = ref(null)
+  const perfil = ref(null)
+  const loading = ref(true)
+
+  const rolUsuario = computed(() => perfil.value?.rol || null)
+  const esAdmin    = computed(() => rolUsuario.value === 'administrador')
+  const esVendedor = computed(() => rolUsuario.value === 'vendedor')
+
+  async function inicializarSesion() {
+    loading.value = true
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session?.user) {
+        usuario.value = session.user
+        await cargarPerfil()
+      }
+    } finally {
+      loading.value = false
+    }
+  }
+
+  return { usuario, perfil, loading, rolUsuario, esAdmin, esVendedor, inicializarSesion, cerrarSesion }
+})
+```
+
+---
+
+### useProductStore (`stores/products.js`)
+
+Manages the product catalog and category list fetched from Supabase, and keeps local stock in sync with the database after purchases.
+
+**State**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `products` | `Product[]` | List of formatted products |
+| `categorias` | `Categoria[]` | List of product categories |
+| `loading` | `boolean` | True while fetching products |
+| `error` | `string \| null` | Error message if the fetch fails |
+
+**Key actions**
+
+- `fetchProducts()` — queries the `productos` table; maps raw DB rows to a normalized `Product` shape with formatted price strings
+- `fetchCategorias()` — queries the `categoria` table ordered alphabetically
+- `decreaseStock(productId, quantity)` / `increaseStock(productId, quantity)` — update stock in local state without a DB round-trip
+- `updateStockInDB(cartItems)` — writes the current local stock values back to the `productos` table after a completed purchase
+
+---
+
+### useCartStore (`stores/cartStore.js`)
+
+Manages the shopping cart. Cart state is persisted to `localStorage` automatically on every change so it survives page refreshes.
+
+**State**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `items` | `CartItem[]` | Products currently in the cart |
+
+**Computed**
+
+| Getter | Description |
+|--------|-------------|
+| `subtotal` | Sum of `precio × cantidad` for all items |
+| `totalItems` | Total unit count across all cart items |
+
+**Key actions**
+
+- `addProduct(product, quantity?)` — adds a product or increments its quantity; respects available stock as an upper bound
+- `updateQuantity(productId, newQuantity)` — updates a line item; removes it if quantity reaches 0
+- `removeItem(productId)` — removes a single item
+- `removeProductsByIds(productIds[])` — removes multiple items after checkout
+- `clearCart()` — empties the cart
+
+<Info>
+The cart store does not depend on `useAuthStore`. Cart contents are stored in `localStorage` under the key `cartItems` and are available to unauthenticated users.
+</Info>
+
+---
+
+### useNotificationStore (`stores/notificationStore.js`)
+
+Provides stock alerts for users with the `administrador` or `vendedor` role. Low stock is defined as 5 units or fewer (configurable via `LOW_STOCK_THRESHOLD`).
+
+**State**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `lowStockItems` | `StockAlertItem[]` | Products with stock between 1 and 5 |
+| `outOfStockItems` | `StockAlertItem[]` | Products with stock of 0 |
+
+**Computed**
+
+| Getter | Description |
+|--------|-------------|
+| `lowStockCount` | Count of low-stock products |
+| `outOfStockCount` | Count of out-of-stock products |
+| `totalAlertCount` | Combined alert count |
+
+**Key actions**
+
+- `fetchStockAlerts()` — queries `productos`; filters by `vendedor_id` when the current user is a seller, returns all records for admins
+- `clearAlerts()` — resets all alert lists
+
+This store imports `useAuthStore` to determine the user's role at query time:
+
+```javascript
+// src/stores/notificationStore.js (excerpt)
+async function fetchStockAlerts() {
+  const authStore = useAuthStore()
+  if (!authStore.usuario) return
+
+  let queryBajos = supabase
+    .from('productos')
+    .select('id, nombre, stock, vendedor_id')
+    .gt('stock', 0)
+    .lte('stock', LOW_STOCK_THRESHOLD)
+
+  // Vendors only see their own products
+  if (authStore.rolUsuario === 'vendedor') {
+    queryBajos = queryBajos.eq('vendedor_id', authStore.usuario.id)
+  }
+
+  const { data: bajos } = await queryBajos.order('stock', { ascending: true })
+  lowStockItems.value = bajos || []
+}
+```
+
+---
+
+### useVentasStore (`stores/ventas.js`)
+
+Handles sale creation for both the POS (cashier) flow and the online checkout flow.
+
+**State**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `ultimaVentaDetalles` | `object \| null` | Details of the most recent sale, used by the confirmation screen |
+
+**Key actions**
+
+- `crearVentaPOS(productos, total, metodoPago)` — inserts a record into `purchase_history` with the cashier's ID
+- `crearVentaEnLinea(itemsDelCarrito, metodoPago, direccionId)` — inserts a single unified record into `venta_en_linea`; includes a 7-day estimated delivery date and an initial tracking state of `'Pendiente'`
+- `setUltimaVenta(detalles)` — stores sale details so the success screen can display them
+
+Like `useNotificationStore`, this store imports `useAuthStore` to attach the authenticated user's ID to each transaction:
+
+```javascript
+// src/stores/ventas.js (excerpt)
+export const useVentasStore = defineStore('ventas', () => {
+  async function crearVentaEnLinea(itemsDelCarrito, metodoPago, direccionId) {
+    const authStore = useAuthStore()
+    if (!authStore.usuario) throw new Error('Cliente no autenticado')
+
+    const ventaUnica = {
+      cliente_id: authStore.usuario.id,
+      productos: productosParaGuardar,
+      monto_total: montoTotal,
+      metodo_pago: metodoPago,
+      direccion_id: direccionId,
+      seguimiento: [{ estado: 'Pendiente', fecha: new Date().toISOString() }]
+    }
+
+    const { data } = await supabase.from('venta_en_linea').insert(ventaUnica).select()
+    return data
+  }
+})
+```
+
+## Using a store in a component
+
+Import the store's composable and call it inside `<script setup>`. Pinia returns a reactive object — destructuring state refs requires `storeToRefs` to preserve reactivity, but methods can be destructured directly.
+
+```vue
+<script setup>
+import { useAuthStore } from '@/stores/auth'
+import { storeToRefs } from 'pinia'
+
+const authStore = useAuthStore()
+
+// Use storeToRefs for reactive state and computed values
+const { usuario, perfil, rolUsuario, esAdmin } = storeToRefs(authStore)
+
+// Methods can be destructured directly (no reactivity needed)
+const { cerrarSesion } = authStore
+</script>
+
+<template>
+  <div v-if="usuario">
+    <p>Logged in as {{ perfil?.nombre }} ({{ rolUsuario }})</p>
+    <button @click="cerrarSesion">Sign out</button>
+  </div>
+</template>
+```
+
+## Store composition
+
+Stores that need the current user's identity import `useAuthStore` directly inside their action functions. Calling `useAuthStore()` inside an action (rather than at the top of the store) is the correct Pinia pattern — it avoids initialization-order issues.
+
+```
+useVentasStore
+  └── imports useAuthStore  (to get cliente_id / cashier_id)
+
+useNotificationStore
+  └── imports useAuthStore  (to scope stock alerts by vendedor_id)
+```
+
+<Note>
+Do not call `useAuthStore()` at the module level inside another store. Always call it inside an action or getter so Pinia's context is active.
+</Note>

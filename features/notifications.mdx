@@ -1,0 +1,99 @@
+---
+title: "Stock notifications"
+description: "How S-mart alerts vendors and admins when product stock is low or exhausted."
+---
+
+The notification store (`useNotificationStore`) monitors product stock levels and surfaces alerts to sellers and administrators. It is defined in `src/stores/notificationStore.js`.
+
+## Thresholds
+
+```javascript
+const LOW_STOCK_THRESHOLD = 5
+```
+
+| Alert type | Condition |
+|---|---|
+| Out of stock | `stock === 0` |
+| Low stock | `0 < stock <= 5` |
+
+## State
+
+| Property | Type | Description |
+|---|---|---|
+| `outOfStockItems` | `Ref<StockAlertItem[]>` | Products with `stock = 0` |
+| `lowStockItems` | `Ref<StockAlertItem[]>` | Products with `0 < stock <= 5` |
+| `outOfStockCount` | `ComputedRef<number>` | Count of out-of-stock products |
+| `lowStockCount` | `ComputedRef<number>` | Count of low-stock products |
+| `totalAlertCount` | `ComputedRef<number>` | `outOfStockCount + lowStockCount` |
+| `loading` | `Ref<boolean>` | True while fetching alerts |
+| `error` | `Ref<string \| null>` | Error message if the fetch fails |
+
+Each `StockAlertItem` contains:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `number` | Product ID |
+| `nombre` | `string` | Product name |
+| `stock` | `number` | Current stock level |
+| `vendedor_id` | `string` | Seller's user ID |
+
+## fetchStockAlerts()
+
+Queries the `productos` table for items that meet either alert condition. The query is role-scoped:
+
+<CardGroup cols={2}>
+  <Card title="Vendor" icon="store">
+    Only products where `vendedor_id` matches the authenticated user's ID are returned. Sellers see alerts only for their own inventory.
+  </Card>
+  <Card title="Admin" icon="shield">
+    No additional filter is applied. Admins see all low-stock and out-of-stock products across every seller.
+  </Card>
+</CardGroup>
+
+```javascript
+await fetchStockAlerts()
+// Populates outOfStockItems and lowStockItems
+```
+
+<Note>
+`fetchStockAlerts` returns early without querying if no user is authenticated or if a fetch is already in progress.
+</Note>
+
+## clearAlerts()
+
+Resets `outOfStockItems`, `lowStockItems`, and `error` to their initial empty state, and sets `loading` to `false`. Call this when the user logs out or navigates away from the alerts panel.
+
+```javascript
+notificationStore.clearAlerts()
+```
+
+## Displaying alerts in the UI
+
+Use `totalAlertCount` to drive a notification badge on the admin or seller navigation:
+
+```javascript
+import { useNotificationStore } from '@/stores/notificationStore'
+
+const notificationStore = useNotificationStore()
+await notificationStore.fetchStockAlerts()
+
+// In template:
+// <Badge v-if="notificationStore.totalAlertCount > 0">
+//   {{ notificationStore.totalAlertCount }}
+// </Badge>
+```
+
+Separate `lowStockItems` and `outOfStockItems` to display distinct warning levels:
+
+<CardGroup cols={2}>
+  <Card title="Low stock" icon="triangle-exclamation" color="#F59E0B">
+    Products with `0 < stock <= 5`. Warn the seller to restock soon.
+  </Card>
+  <Card title="Out of stock" icon="circle-exclamation" color="#EF4444">
+    Products with `stock = 0`. These are unavailable to buyers until restocked.
+  </Card>
+</CardGroup>
+
+<Warning>
+Out-of-stock products are still visible in the store catalog. Ensure your product listing UI checks `stock === 0` and disables the add-to-cart button accordingly.
+</Warning>

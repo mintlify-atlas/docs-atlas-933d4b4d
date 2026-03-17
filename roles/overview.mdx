@@ -1,0 +1,103 @@
+---
+title: "User roles overview"
+description: "An overview of the four user roles in S-mart, how they are assigned, and how access is enforced across the platform."
+---
+
+S-mart uses a role-based access control system built on Supabase and Vue Router. Every authenticated user is assigned exactly one role, which determines which routes they can visit and which actions they can perform.
+
+## Role assignment
+
+When a user registers, the `crearPerfil` function in `auth.js` inserts a new record into the `usuarios` table with `rol: 'cliente'` as the default. An administrator can later change that role from the user management panel at `/admin/usuarios`.
+
+<Info>
+The `rol` field is stored in the `usuarios` table in Supabase and is read into the Pinia `auth` store on every session load. Role changes take effect the next time the user's profile is loaded.
+</Info>
+
+## Role comparison
+
+| Capability | Customer (`cliente`) | Seller (`vendedor`) | Cashier (`cajero`) | Administrator (`administrador`) |
+|---|:---:|:---:|:---:|:---:|
+| Browse store & product detail | ✓ | ✓ | | ✓ |
+| Add to cart & checkout | ✓ | ✓ | | ✓ |
+| Order tracking & order detail | ✓ | ✓ | ✓ | ✓ |
+| In-app chat | ✓ | ✓ | ✓ | ✓ |
+| Profile page | ✓ | ✓ | ✓ | ✓ |
+| Add / edit products | | ✓ | | ✓ |
+| Manage own orders | | ✓ | | ✓ |
+| Sales reports | | ✓ | ✓ | ✓ |
+| POS / cashier panel | | | ✓ | ✓ |
+| Manage all users | | | | ✓ |
+| Manage all products | | | | ✓ |
+| Manage categories | | | | ✓ |
+| Admin panel | | | | ✓ |
+
+## How access is enforced
+
+Access control operates at three levels:
+
+**1. Route guards (`router/index.js`)**
+
+Every protected route declares a `requiresRoles` array in its `meta` object. The global `beforeEach` guard checks `authStore.rolUsuario` against that array before navigation completes. If the user's role is not listed, they are redirected — admins go to `/admin`, sellers go to `/vendedor`, and everyone else goes to the home page.
+
+```javascript
+// Example route definition
+{
+  path: '/AgregarProducto',
+  meta: {
+    requiresAuth: true,
+    requiresRoles: ['vendedor', 'administrador'],
+  },
+}
+```
+
+**2. Auth store computed properties (`stores/auth.js`)**
+
+The Pinia auth store exposes boolean computeds for each role:
+
+```javascript
+const esAdmin    = computed(() => rolUsuario.value === 'administrador')
+const esVendedor = computed(() => rolUsuario.value === 'vendedor')
+const esCliente  = computed(() => rolUsuario.value === 'cliente')
+const esCajero   = computed(() => rolUsuario.value === 'cajero')
+```
+
+**3. `useRole` composable (`composables/useRole.js`)**
+
+Components use `useRole()` to gate UI elements without duplicating store logic:
+
+```javascript
+const { hasRole, canSell, canManageUsers, canAccessAdmin, canBuy } = useRole()
+
+// Guard a component action
+if (!hasRole(['vendedor', 'administrador'])) {
+  requireRole(['vendedor', 'administrador'], '/')
+}
+```
+
+| Composable helper | Returns `true` when |
+|---|---|
+| `canSell` | User is `vendedor` or `administrador` |
+| `canManageUsers` | User is `administrador` |
+| `canAccessAdmin` | User is `administrador` |
+| `canBuy` | User is `cliente`, `vendedor`, or `administrador` |
+
+<Warning>
+Suspended accounts (`suspendido: true`) are blocked at the component level in both the admin and cashier panels, and are signed out automatically on mount.
+</Warning>
+
+## Role pages
+
+<CardGroup cols={2}>
+  <Card title="Customer" icon="shopping-cart" href="/roles/customer">
+    Browse the store, add to cart, check out, and track orders.
+  </Card>
+  <Card title="Seller" icon="store" href="/roles/seller">
+    Manage products, view orders, and access sales reports.
+  </Card>
+  <Card title="Cashier" icon="receipt" href="/roles/cashier">
+    Operate the POS panel, process in-store sales, and generate tickets.
+  </Card>
+  <Card title="Administrator" icon="shield" href="/roles/administrator">
+    Full control over users, products, categories, and reports.
+  </Card>
+</CardGroup>

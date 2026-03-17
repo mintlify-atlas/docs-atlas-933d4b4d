@@ -1,0 +1,170 @@
+---
+title: "Routing"
+description: "Vue Router 4 configuration, navigation guards, route meta fields, and the full route table for S-mart."
+---
+
+S-mart uses [Vue Router 4](https://router.vuejs.org/) configured with `createWebHistory`, which produces clean URLs without a `#` fragment (e.g., `/tienda` rather than `/#/tienda`).
+
+## Router setup
+
+```javascript
+import { createRouter, createWebHistory } from 'vue-router'
+
+const router = createRouter({
+  history: createWebHistory(import.meta.env.BASE_URL),
+  routes: [ /* ... */ ],
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) {
+      return savedPosition
+    } else {
+      return { top: 0 }
+    }
+  },
+})
+```
+
+`scrollBehavior` restores the scroll position when navigating back (browser back/forward buttons) and scrolls to the top for all other navigations.
+
+## Route meta fields
+
+Each route can set meta fields that the global navigation guard reads to decide whether to allow or redirect the navigation.
+
+| Meta field | Type | Behavior |
+|------------|------|----------|
+| `requiresAuth: true` | `boolean` | Redirects unauthenticated users to `/login`. Saves the target path to `localStorage('authRedirect')` so the user lands there after signing in. |
+| `requiresGuest: true` | `boolean` | Redirects already-authenticated users away from the route (e.g., `/login`). Restores `authRedirect` if one was saved. |
+| `requiresRoles: ['role1']` | `string[]` | Allows only users whose role is in the array. Unauthenticated users are redirected to `/login`; authenticated users with the wrong role are redirected based on their actual role. |
+
+## Navigation guard
+
+A single `beforeEach` guard handles all access control. It runs before every route change.
+
+```javascript
+router.beforeEach(async (to, from, next) => {
+  // 1. Update the document title
+  document.title = to.meta.title || 'S-mart'
+
+  const authStore = useAuthStore()
+
+  // 2. Wait for auth initialization (max 3 seconds)
+  if (authStore.loading) {
+    await Promise.race([
+      new Promise(resolve => authStore.$subscribe(() => { if (!authStore.loading) resolve() })),
+      new Promise(resolve => setTimeout(resolve, 3000))
+    ])
+  }
+
+  const isAuthenticated = !!authStore.usuario
+  const userRole = authStore.rolUsuario
+
+  // 3. requiresGuest: redirect logged-in users away
+  if (to.meta.requiresGuest && isAuthenticated) {
+    const redirectPath = localStorage.getItem('authRedirect')
+    if (redirectPath) {
+      localStorage.removeItem('authRedirect')
+      return next(redirectPath)
+    }
+    return next({ name: 'home' })
+  }
+
+  // 4. requiresAuth: redirect unauthenticated users to login
+  if (to.meta.requiresAuth && !isAuthenticated) {
+    localStorage.setItem('authRedirect', to.fullPath)
+    return next({ name: 'login' })
+  }
+
+  // 5. requiresRoles: check role membership
+  if (to.meta.requiresRoles && Array.isArray(to.meta.requiresRoles)) {
+    if (!isAuthenticated) {
+      localStorage.setItem('authRedirect', to.fullPath)
+      return next({ name: 'login' })
+    }
+    if (!to.meta.requiresRoles.includes(userRole)) {
+      if (authStore.esAdmin)    return next({ name: 'admin' })
+      if (authStore.esVendedor) return next({ name: 'vendedor' })
+      return next({ name: 'home' })
+    }
+  }
+
+  next()
+})
+```
+
+## Auth redirect flow
+
+When a user visits a protected route while unauthenticated, the guard saves the intended URL before redirecting to `/login`:
+
+```
+User visits /perfil (requiresAuth)
+  → guard saves "/perfil" to localStorage("authRedirect")
+  → redirect to /login
+
+User signs in successfully
+  → guard detects requiresGuest on /login, user is now authenticated
+  → reads localStorage("authRedirect") → "/perfil"
+  → removes the key and navigates to /perfil
+```
+
+## Unauthorized role redirect
+
+When an authenticated user tries to access a route whose `requiresRoles` list does not include their role, the guard redirects them to their home area:
+
+| Condition | Redirect |
+|-----------|----------|
+| `authStore.esAdmin === true` | `/admin` |
+| `authStore.esVendedor === true` | `/vendedor` |
+| Any other role | `/` (home) |
+
+## Route table
+
+| Path | Name | Roles required | Description |
+|------|------|----------------|-------------|
+| `/` | `home` | — | Home page |
+| `/login` | `login` | Guest only | Login page |
+| `/tienda` | `tienda` | — | Product catalog |
+| `/producto/:id` | `producto-detalle` | — | Product detail page |
+| `/carrito` | `carrito` | — | Shopping cart |
+| `/pago-tarjeta` | `pago-tarjeta` | Auth required | Card payment page |
+| `/seleccionar-direccion` | `seleccionar-direccion` | — | Address selection |
+| `/agregar-domicilio` | `agregar-domicilio` | — | Add delivery address |
+| `/editar-domicilio/:id` | `editar-domicilio` | Auth required | Edit delivery address |
+| `/compra-exitosa` | `compra-exitosa` | Auth required | Order confirmation |
+| `/perfil` | `perfil` | All roles | User profile |
+| `/mis-chats` | `mis-chats` | All roles | Messaging inbox |
+| `/seguimiento` | `seguimiento-envio` | All roles | Shipment tracking |
+| `/venta/:id` | `detalle-venta` | All roles | Order detail |
+| `/AgregarProducto` | `AgregarProducto` | `vendedor`, `administrador` | Add product form |
+| `/EditarProducto/:id` | `EditarProducto` | `vendedor`, `administrador` | Edit product form |
+| `/VendedorProductos` | `VendedorProductos` | `vendedor`, `administrador` | Seller product list |
+| `/vendedor` | `vendedor` | `vendedor`, `administrador` | Seller dashboard |
+| `/vendedor/pedidos` | `vendedor-pedidos` | `vendedor`, `administrador` | Order management |
+| `/cajero` | `cajero` | `cajero`, `administrador` | POS terminal |
+| `/admin` | `admin` | `administrador` | Admin dashboard |
+| `/admin/productos` | `admin-productos` | `administrador` | Admin: products |
+| `/admin/categorias` | `admin-categorias` | `administrador` | Admin: categories |
+| `/admin/usuarios` | `admin-usuarios` | `administrador` | Admin: users |
+| `/reportes` | `reportes` | `administrador`, `vendedor`, `cajero` | Sales reports |
+| `/reset-password` | `reset-password` | — | Password reset |
+| `/documentacion` | `documentacion` | — | Redirects to `/docs/index.html` |
+
+<Note>
+"All roles" means `requiresRoles` is set to `['cliente', 'vendedor', 'administrador', 'cajero']`. Routes with no roles listed have no `requiresAuth` or `requiresRoles` meta and are publicly accessible.
+</Note>
+
+## Lazy-loaded routes
+
+Several routes use dynamic `import()` to split those views into separate chunks that are only loaded when first visited. This reduces the initial bundle size.
+
+```javascript
+// Loaded only when the user navigates to /admin
+{
+  path: '/admin',
+  name: 'admin',
+  component: () => import('../views/admin/AdminView.vue'),
+  meta: { requiresAuth: true, requiresRoles: ['administrador'] },
+}
+```
+
+<Tip>
+All admin, cajero, and vendedor-specific views use lazy loading. High-traffic routes like `/tienda`, `/carrito`, and `/login` are imported statically for faster first load.
+</Tip>

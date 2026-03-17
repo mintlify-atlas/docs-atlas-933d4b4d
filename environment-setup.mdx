@@ -1,0 +1,110 @@
+---
+title: "Environment setup"
+description: "Configure Supabase and local environment variables for S-mart's frontend and backend."
+---
+
+S-mart uses [Supabase](https://supabase.com) as its database, authentication, and real-time backend. Both the `Frontend/` and `backend/` directories need a `.env` file with credentials from your Supabase project.
+
+## Create a Supabase project
+
+<Steps>
+  <Step title="Create a Supabase account">
+    Go to [supabase.com](https://supabase.com) and sign up for a free account.
+  </Step>
+
+  <Step title="Create a new project">
+    From the Supabase dashboard, click **New project**. Give it a name (e.g., `s-mart`), choose a database password, and select a region closest to your users.
+
+    Wait for the project to finish provisioning — this takes about a minute.
+  </Step>
+
+  <Step title="Get your API credentials">
+    In your project dashboard, go to **Project Settings → API**.
+
+    Copy the following values:
+
+    - **Project URL** — your `SUPABASE_URL` / `VITE_SUPABASE_URL`
+    - **anon / public key** — your `SUPABASE_ANON_KEY` / `VITE_SUPABASE_ANON_KEY`
+    - **service_role key** — your backend `SUPABASE_KEY` (keep this secret)
+
+    <Warning>The `service_role` key bypasses Row Level Security. Only use it in your backend and never expose it to the browser.</Warning>
+  </Step>
+</Steps>
+
+## Frontend environment variables
+
+Create a file at `Frontend/.env` with the following content:
+
+```bash
+VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-public-key
+VITE_REDIRECT_URL=http://localhost:5173
+```
+
+| Variable | Description |
+|----------|-------------|
+| `VITE_SUPABASE_URL` | The base URL of your Supabase project |
+| `VITE_SUPABASE_ANON_KEY` | The public anon key used for client-side queries |
+| `VITE_REDIRECT_URL` | The URL Supabase redirects to after authentication. Set to `http://localhost:5173` for local development |
+
+The frontend reads these at build time via `import.meta.env`. All Vite environment variables exposed to the browser must be prefixed with `VITE_`.
+
+## Backend environment variables
+
+Create a file at `backend/.env` with the following content:
+
+```bash
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_KEY=your-service-role-key
+PORT=3000
+```
+
+| Variable | Description |
+|----------|-------------|
+| `SUPABASE_URL` | The base URL of your Supabase project |
+| `SUPABASE_KEY` | The `service_role` key for privileged server-side operations |
+| `PORT` | Port the Express server listens on (default: `3000`) |
+
+<Warning>Never commit `.env` files to version control. Both files should be listed in your `.gitignore`.</Warning>
+
+## Required database tables
+
+S-mart expects the following tables to exist in your Supabase PostgreSQL database. Create them through the Supabase **Table Editor** or via SQL in the **SQL Editor**.
+
+| Table | Purpose |
+|-------|---------|
+| `usuarios` | User profiles and role assignments |
+| `productos` | Product listings and inventory |
+| `categoria` | Product categories |
+| `conversaciones` | Chat conversation threads |
+| `mensajes` | Individual chat messages |
+| `venta_en_linea` | Online sales / orders |
+| `purchase_history` | Completed purchase records |
+
+<Note>The exact schema for each table — column names, types, and relationships — is defined in the Supabase project. Make sure foreign key relationships and indexes are configured correctly before running the app.</Note>
+
+## Row Level Security
+
+<Note>Enabling Row Level Security (RLS) on all tables is strongly recommended. Without RLS policies, any authenticated user can read or write any row. Define policies that match each role's permissions — for example, Customers should only be able to read their own purchase history.</Note>
+
+To enable RLS on a table in the Supabase dashboard:
+
+1. Go to **Table Editor** and select a table.
+2. Click **RLS disabled** → **Enable RLS**.
+3. Add policies under the **Policies** tab.
+
+## Verify your setup
+
+Once both `.env` files are in place, start the app:
+
+```bash
+# Terminal 1 — backend
+cd backend && npm run dev
+
+# Terminal 2 — frontend
+cd Frontend && npm run dev
+```
+
+Open `http://localhost:5173`. If the Supabase connection is working, the login page will load and authentication requests will succeed.
+
+<Tip>If you see a blank screen or auth errors, double-check that `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `Frontend/.env` match the values in your Supabase project settings.</Tip>
