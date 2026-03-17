@@ -1,0 +1,101 @@
+{
+  "projectType": "saas",
+  "projectName": "S-mart",
+  "projectDescription": "S-mart is a full-stack online store platform built with Vue.js and Node.js/Express, supporting four user roles: Customer, Cashier, Seller, and Administrator.",
+  "theme": "almond",
+  "primaryColor": "#848484",
+  "lightColor": "#1f1f1f",
+  "darkColor": "#cdcdcd",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart", "environment-setup"]
+          },
+          {
+            "group": "User Roles",
+            "pages": [
+              "roles/overview",
+              "roles/customer",
+              "roles/seller",
+              "roles/cashier",
+              "roles/administrator"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/store",
+              "features/shopping-cart",
+              "features/checkout",
+              "features/payment",
+              "features/chat",
+              "features/notifications"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/frontend",
+              "architecture/state-management",
+              "architecture/routing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Stores",
+            "pages": [
+              "api/auth-store",
+              "api/product-store",
+              "api/cart-store",
+              "api/notification-store",
+              "api/ventas-store"
+            ]
+          },
+          {
+            "group": "Composables",
+            "pages": [
+              "api/use-payment-checkout",
+              "api/use-credit-card-formatters",
+              "api/use-ticket-generator",
+              "api/use-chat",
+              "api/use-role"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-role system: Customer, Cashier, Seller, and Administrator",
+    "Product catalog with categories, stock management, and discount pricing",
+    "Shopping cart with localStorage persistence",
+    "Checkout flow with address management and card payment",
+    "In-app chat between users",
+    "Cashier POS panel for in-store transactions",
+    "Admin dashboard for users, products, and categories management",
+    "Sales reports and order tracking",
+    "Supabase-powered authentication and real-time database",
+    "PDF ticket generation for completed purchases"
+  ],
+  "publicApiSurface": [
+    "useAuthStore — authentication, session management, and user profile",
+    "useProductStore — product listing, categories, stock operations",
+    "useCartStore — shopping cart state and localStorage persistence",
+    "useNotificationStore — in-app notification management",
+    "useVentasStore — sales and order tracking",
+    "usePaymentCheckout — checkout flow and payment processing",
+    "useCreditCardFormatters — card number/expiry/CVV formatting utilities",
+    "useTicketGenerator — PDF receipt generation via jsPDF",
+    "useChat — real-time chat composable",
+    "useRole — role-based access control helpers"
+  ]
+}
